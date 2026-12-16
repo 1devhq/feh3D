@@ -178,9 +178,13 @@ static void image_triangle(struct image_canvas *canvas,
       /* Textured edge walls pick the actual image edge at every pixel,
          rather than spreading one green/corner sample across a side. */
       if(side==2) {
-        rgba[0]=(unsigned char)(rgba[0]*0.55f);
-        rgba[1]=(unsigned char)(rgba[1]*0.55f);
-        rgba[2]=(unsigned char)(rgba[2]*0.55f);
+        /* Hidden RGB in a transparent PNG pixel is not a visible color.
+           Never turn that hidden data (often bright green) into an opaque
+           strip. Use the visible edge color, or a neutral slab backing. */
+        float alpha=(float)rgba[3]/255.f;
+        for(int channel=0;channel<3;channel++)
+          rgba[channel]=(unsigned char)(
+            (rgba[channel]*alpha+side_rgba[channel]*(1.f-alpha))*0.55f);
         rgba[3]=255;
       }
     }
@@ -238,7 +242,8 @@ static unsigned char *image_logo_frame(const struct image_logo *logo,
     for(int i=0;i<4;i++) {
       int j=(i+1)%4;
       int tx=(int)(us[i]*(logo->w-1)),ty=(int)(vs[i]*(logo->h-1));
-      image_side(&canvas,xs[i],ys[i],xs[j],ys[j],thickness,a,b,c,black);
+      static const unsigned char backing[4]={70,70,75,255};
+      image_side(&canvas,xs[i],ys[i],xs[j],ys[j],thickness,a,b,c,backing);
     }
   } else {
     /* Scan visible-alpha contour; side walls are present at every opaque ->
