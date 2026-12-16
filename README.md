@@ -1,6 +1,6 @@
-# fetch
+# feh3D
 
-A donut.c-inspired fetch tool that spins your distro logo in 3D with live-updating system info.
+A fork of [areofyl/fetch](https://github.com/areofyl/fetch) that spins your distro logo in 3D with live-updating system info.
 
 ![demo](demo.gif)
 
@@ -15,7 +15,7 @@ Based on [gentoo.c](https://github.com/areofyl/gentoo.c).
 
 ```
 make
-./fetch
+./feh3D
 ```
 
 Press any key to stop. The keypress passes through to the shell, so it
@@ -31,7 +31,7 @@ sudo make install
 `PREFIX=~/.local make install` if you don't want it system-wide.
 
 <details>
-<summary><h2>Package managers</h2></summary>
+<summary><h2>Upstream fetch packages (not feh3D)</h2></summary>
 
 ### Arch Linux (AUR)
 Maintainer: [@PlayRood32](https://github.com/PlayRood32)
@@ -129,7 +129,7 @@ Or build a `.deb` package locally:
 ```bash
 sudo apt install build-essential devscripts debhelper
 dpkg-buildpackage -us -uc -b
-sudo apt install ../fetch_*.deb
+sudo apt install ../feh3D_*.deb
 ```
 
 Or install it with `pacstall`:
@@ -163,12 +163,12 @@ any of fastfetch's 500+ distro logos!
 You can also specify one directly:
 
 ```
-./fetch -l arch
-./fetch -l NixOS
-./fetch -l asahi
+./feh3D -l arch
+./feh3D -l NixOS
+./feh3D -l asahi
 ```
 
-Or drop a custom logo in `~/.config/fetch/logo.txt`:
+Or drop a custom logo in `~/.config/feh3D/logo.txt`:
 
 ```
 # distro: gentoo
@@ -208,9 +208,13 @@ Stats like memory, battery, and uptime update in real-time while the logo spins.
 
 ## Config
 
+feh3D uses its own configuration directory and installs as `feh3D`. Existing fetch config and logo files remain usable as a fallback. The package-manager instructions below describe the original upstream fetch, not this fork.
+
 Full reference: [docs/configuration.md](docs/configuration.md)
 
-Create `~/.config/fetch/config` to customize:
+Create `~/.config/feh3D/config` to customize:
+
+For the new settings, use `title=siLinux`, `group_separator=─`, `custom_colon=0`, `box_thickness=thick`, `box_edges=sharp`, and `box_style=dashed`. All are optional.
 
 ```
 # fields – list to show, in this order
@@ -299,7 +303,7 @@ colors
 
 CLI flags override config file settings.
 
-Use `./fetch --duration 5` to animate for approximately five seconds. Timing
+Use `./feh3D --duration 5` to animate for approximately five seconds. Timing
 starts after startup and system-info collection. If both `--frames` and
 `--duration` are supplied, the first limit reached stops the run. The current
 frame finishes before stopping, so a slow frame or terminal write can overrun
@@ -308,8 +312,8 @@ the duration.
 ## Benchmark
 
 ```
-./fetch --benchmark --frames 10000
-./fetch --benchmark --duration 10
+./feh3D --benchmark --frames 10000
+./feh3D --benchmark --duration 10
 ```
 
 Reports elapsed time, FPS, milliseconds per frame, and a checksum of the final
@@ -363,7 +367,7 @@ If you want to chat about ideas before writing code, reach out on
 
 For a deep dive with visuals and code, see the [full blog post](https://asdesai.com/blog/how-fetch-works/).
 
-1. **Logo loading** – reads ASCII/Unicode art from `~/.config/fetch/logo.txt` or
+1. **Logo loading** – reads ASCII/Unicode art from `~/.config/feh3D/logo.txt` or
    grabs a distro logo via fastfetch. ANSI color codes are parsed and preserved
    per-character.
 
