@@ -11,6 +11,19 @@ system utilities. Works on Linux and macOS.
 
 Based on [gentoo.c](https://github.com/areofyl/gentoo.c).
 
+## Persistent shell mode
+
+feh3D can remain animated above a working interactive shell in a tmux split. It supports Bash, Zsh and Fish, including the native Linux console without a desktop environment. Install tmux separately.
+
+```sh
+make
+sh ./feh3D-shell bash
+```
+
+After `sudo make install`, use `feh3D-shell [bash|zsh|fish]`. Alternatively set `persistent_shell=1` in `~/.config/feh3D/config` and launch `feh3D` without arguments. Configure `shell_type=zsh` or `shell_lines=8` to change the lower pane. The bottom shell receives keystrokes normally, and the animated top pane does not consume command input.
+
+Custom fields and group separators also support CSS-style IDs: `custom_Project#project=feh3D` and `---#hardware`, targeted by `custom_colon#project=1` and `group_separator#hardware=·`. ID rules override global settings independent of config order. See [configuration documentation](docs/configuration.md).
+
 ## Build & run
 
 ```
