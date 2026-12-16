@@ -1436,7 +1436,6 @@ static void load_config(void) {
         config_box_spacing = spacing;
       continue;
     }
-    if (parse_local_box_setting(line)) continue;
     if (strncmp(line, "box_thickness=", 14) == 0) {
       char *val = line + 14;
       strip_inline_hint(val);
@@ -1477,6 +1476,7 @@ static void load_config(void) {
                        : 0;
       continue;
     }
+    if (parse_local_box_setting(line)) continue;
     if (strncmp(line, "shading=", 8) == 0) {
       char *val = line + 8; // note: no strip_inline_hint() here to allow freeform shading strings
       strncpy(config_shading, val, sizeof(config_shading) - 1);
