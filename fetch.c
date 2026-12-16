@@ -953,6 +953,7 @@ static int POINT_COUNT = 0;
 #define MAX_LINE_LEN 512
 static char fetch_lines[MAX_FETCH_LINES][MAX_LINE_LEN];
 static unsigned char group_lines[MAX_FETCH_LINES];
+static int group_index[MAX_FETCH_LINES];
 static int fetch_line_count = 0;
 
 // --- Config ---
@@ -991,12 +992,22 @@ enum {
 
 static int field_enabled[F_COUNT];
 static int field_order[MAX_FIELDS];
+static char field_id[F_COUNT][64];
 static int field_line[F_COUNT]; // line index for each field (-1 if not shown)
 static int current_field = -1;  // which field is currently being gathered
 static int field_count = 0;
 static char custom_label[MAX_CUSTOM][64];
+static char custom_id[MAX_CUSTOM][64];
 static char custom_value[MAX_CUSTOM][256];
 static int custom_count = 0;
+static char custom_colon_label[MAX_CUSTOM][64];
+static int custom_colon_value[MAX_CUSTOM];
+static int custom_colon_count = 0;
+static char group_id[MAX_FIELDS][64];
+static int group_count = 0;
+static char group_override_id[MAX_FIELDS][64];
+static char group_override_char[MAX_FIELDS][8];
+static int group_override_count = 0;
 static int is_refresh_pass = 0;     // 1 during the animation refresh tick
 static char label_color[32] = "35"; // default magenta
 static int config_height = 0;       // 0 = auto (match info lines)
@@ -1198,6 +1209,69 @@ static void load_config(void) {
         config_custom_colon = 1;
       continue;
     }
+    if (strncmp(line, "group_separator#", 16) == 0) {
+      char *eq = strchr(line + 16, '=');
+      if (eq && eq > line + 16) {
+        int n = (int)(eq - (line + 16));
+        char *val = eq + 1;
+        int bytes = printable_utf8_len(val);
+        if (n > 0 && n < 64 && group_override_count < MAX_FIELDS &&
+            ((!*val) || (bytes > 0 && bytes == (int)strlen(val) && bytes < 8))) {
+          int i = 0;
+          while (i < group_override_count &&
+                 !(strlen(group_override_id[i]) == (size_t)n &&
+                   strncmp(group_override_id[i], line + 16, n) == 0))
+            i++;
+          if (i < MAX_FIELDS) {
+            if (i == group_override_count)
+              group_override_count++;
+            memcpy(group_override_id[i], line + 16, n);
+            group_override_id[i][n] = '\0';
+            snprintf(group_override_char[i], 8, "%s", val);
+          }
+        }
+      }
+      continue;
+    }
+    if (strncmp(line, "custom_colon#", 13) == 0 ||
+        strncmp(line, "custom_colon_", 13) == 0) {
+      int by_id = line[12] == '#';
+      char *eq = strchr(line + 13, '=');
+      if (eq && eq > line + 13) {
+        char *val = eq + 1;
+        strip_inline_hint(val);
+        int enabled = -1;
+        if (strcmp(val, "0") == 0 || strcasecmp(val, "no") == 0 ||
+            strcasecmp(val, "false") == 0)
+          enabled = 0;
+        else if (strcmp(val, "1") == 0 || strcasecmp(val, "yes") == 0 ||
+                 strcasecmp(val, "true") == 0)
+          enabled = 1;
+        if (enabled >= 0) {
+          int len = (int)(eq - (line + 13));
+          if (len > 0 && len + by_id < (int)sizeof(custom_colon_label[0])) {
+            char key[64];
+            key[0] = '\0';
+            if (by_id)
+              key[0] = '#';
+            memcpy(key + by_id, line + 13, len);
+            key[len + by_id] = '\0';
+            int i = 0;
+            while (i < custom_colon_count &&
+                   strcmp(custom_colon_label[i], key) != 0)
+              i++;
+            if (i < MAX_CUSTOM) {
+              if (i == custom_colon_count)
+                custom_colon_count++;
+              snprintf(custom_colon_label[i], sizeof(custom_colon_label[i]),
+                       "%s", key);
+              custom_colon_value[i] = enabled;
+            }
+          }
+        }
+      }
+      continue;
+    }
     if (strncmp(line, "box_thickness=", 14) == 0) {
       char *val = line + 14;
       strip_inline_hint(val);
@@ -1364,9 +1438,14 @@ static void load_config(void) {
     }
 
     // Separator: a line of dashes
-    if (strcmp(line, "---") == 0) {
-      if (field_count < MAX_FIELDS)
+    if (strcmp(line, "---") == 0 ||
+        (strncmp(line, "---#", 4) == 0 && line[4])) {
+      if (field_count < MAX_FIELDS) {
         field_order[field_count++] = F_SEPARATOR;
+        snprintf(group_id[group_count], sizeof(group_id[0]), "%s",
+                 line[3] == '#' ? line + 4 : "");
+        group_count++;
+      }
       continue;
     }
 
@@ -1376,6 +1455,14 @@ static void load_config(void) {
       if (eq && eq > line + 7 && custom_count < MAX_CUSTOM &&
           field_count < MAX_FIELDS) {
         int llen = (int)(eq - (line + 7));
+        char *hash = memchr(line + 7, '#', llen);
+        if (hash && hash + 1 < eq) {
+          snprintf(custom_id[custom_count], sizeof(custom_id[0]), "%.*s",
+                   (int)(eq - hash - 1), hash + 1);
+          llen = (int)(hash - (line + 7));
+        } else {
+          custom_id[custom_count][0] = '\0';
+        }
         if (llen > (int)sizeof(custom_label[0]) - 1)
           llen = (int)sizeof(custom_label[0]) - 1;
         memcpy(custom_label[custom_count], line + 7, llen);
@@ -1391,8 +1478,14 @@ static void load_config(void) {
 
     // Match field name
     for (int i = 0; field_map[i].name; i++) {
-      if (strcasecmp(line, field_map[i].name) == 0) {
+      size_t name_len = strlen(field_map[i].name);
+      if (strncasecmp(line, field_map[i].name, name_len) == 0 &&
+          (line[name_len] == '\0' ||
+           (line[name_len] == '#' && line[name_len + 1]))) {
         int id = field_map[i].id;
+        if (line[name_len] == '#')
+          snprintf(field_id[id], sizeof(field_id[0]), "%s",
+                   line + name_len + 1);
         if (!field_enabled[id] && field_count < MAX_FIELDS) {
           field_enabled[id] = 1;
           field_order[field_count++] = id;
@@ -1478,16 +1571,33 @@ static void add_info(const char *label, const char *fmt, ...) {
   add_line(line);
 }
 
-static void add_custom_info(const char *label, const char *value) {
+static void add_custom_info(int index) {
+  const char *label = custom_label[index];
+  const char *value = custom_value[index];
+  int colon = config_custom_colon;
+  for (int i = 0; i < custom_colon_count; i++) {
+    if (!strchr(custom_colon_label[i], '#') &&
+        strcmp(custom_colon_label[i], label) == 0) {
+      colon = custom_colon_value[i];
+      break;
+    }
+  }
+  if (custom_id[index][0]) {
+    for (int i = 0; i < custom_colon_count; i++) {
+      if (custom_colon_label[i][0] == '#' &&
+          strcmp(custom_colon_label[i] + 1, custom_id[index]) == 0) {
+        colon = custom_colon_value[i];
+        break;
+      }
+    }
+  }
   char line[MAX_LINE_LEN];
   snprintf(line, sizeof(line), "\033[1;%sm%s\033[0m%s%s",
-           label_color, label, config_custom_colon ? ": " : " ", value);
+           label_color, label, colon ? ": " : " ", value);
   add_line(line);
 }
 
 static void apply_group_separators(void) {
-  if (!config_group_separator[0])
-    return;
   int start = config_show_title ? 2 : 0;
   int width = 0;
   for (int i = start; i < fetch_line_count; i++) {
@@ -1499,14 +1609,26 @@ static void apply_group_separators(void) {
   }
   if (width > (MAX_LINE_LEN - 16) / 3)
     width = (MAX_LINE_LEN - 16) / 3;
-  size_t len = strlen(config_group_separator);
   for (int i = start; i < fetch_line_count; i++) {
     if (!group_lines[i])
       continue;
+    const char *symbol = config_group_separator;
+    int group = group_index[i];
+    if (group >= 0 && group < group_count && group_id[group][0]) {
+      for (int k = 0; k < group_override_count; k++) {
+        if (strcmp(group_id[group], group_override_id[k]) == 0) {
+          symbol = group_override_char[k];
+          break;
+        }
+      }
+    }
+    size_t symbol_len = strlen(symbol);
+    if (!symbol_len)
+      continue;
     char *p = fetch_lines[i];
-    for (int j = 0; j < width && p + len < fetch_lines[i] + MAX_LINE_LEN; j++) {
-      memcpy(p, config_group_separator, len);
-      p += len;
+    for (int j = 0; j < width && p + symbol_len < fetch_lines[i] + MAX_LINE_LEN; j++) {
+      memcpy(p, symbol, symbol_len);
+      p += symbol_len;
     }
     *p = '\0';
   }
@@ -4416,7 +4538,10 @@ int main(int argc, char **argv) {
           "    box_style=solid|double|dashed|dotted\n"
           "    title=<text>             Replace user@host title\n"
           "    group_separator=<char>   Separator between field groups\n"
-          "    custom_colon=<0/1>       Colon on custom labels\n\n"
+          "    custom_colon=<0/1>       Colon on custom labels\n"
+          "    custom_colon_Label=<0/1> Override a custom label\n"
+          "    custom_colon#id=<0/1>    Override a custom field by ID\n"
+          "    group_separator#id=<char> Override a group by ID\n\n"
           "Logo: ~/.config/feh3D/logo.txt\n"
           "  Custom ASCII/Unicode logo. Add '# distro: <name>' as the\n"
           "  first line to set the color scheme.\n");
@@ -4655,16 +4780,18 @@ int main(int argc, char **argv) {
   if (show_info) {
     if (config_show_title)
       gather_title();
+    int group = 0;
     for (int i = 0; i < field_count; i++) {
       int id = field_order[i];
       if (id == F_SEPARATOR) {
         if (fetch_line_count < MAX_FETCH_LINES) {
           group_lines[fetch_line_count] = 1;
+          group_index[fetch_line_count] = group++;
           add_line("");
         }
       } else if (id >= F_CUSTOM_BASE && id < F_CUSTOM_BASE + MAX_CUSTOM) {
         int ci = id - F_CUSTOM_BASE;
-        add_custom_info(custom_label[ci], custom_value[ci]);
+        add_custom_info(ci);
       } else if (id == F_COLORS) {
         add_line("");
         add_line("\033[40m   \033[41m   \033[42m   \033[43m   "
