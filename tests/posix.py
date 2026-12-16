@@ -567,5 +567,44 @@ class FetchTests(unittest.TestCase):
             self.assertIn("Status: Running", output)
 
 
+    def test_label_colors_by_name_and_id(self):
+        with tempfile.TemporaryDirectory(prefix="feh3d-colors-") as directory:
+            home = Path(directory)
+            config_dir = home / ".config" / "feh3D"
+            config_dir.mkdir(parents=True)
+            (config_dir / "logo.txt").write_text("@@@\n", encoding="utf-8")
+            config = config_dir / "config"
+            base = (
+                "show_title=0\n"
+                "label_color=magenta\n"
+                "os#system-id\n"
+                "cpu#processor-id\n"
+                "custom_Status#status-id=Ready\n"
+                "custom_Test=Done\n"
+                "label_color_OS=green\n"
+                "label_color#system-id=red\n"
+                "label_color#processor-id=cyan\n"
+                "label_color_Status=yellow\n"
+                "label_color#status-id=blue\n"
+                "label_color_Test=white\n"
+            )
+            config.write_text(base, encoding="utf-8")
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b"\x1b[1;31mOS", result.stdout)
+            self.assertNotIn(b"\x1b[1;32mOS", result.stdout)
+            self.assertIn(b"\x1b[1;36mCPU", result.stdout)
+            self.assertIn(b"\x1b[1;34mStatus", result.stdout)
+            self.assertIn(b"\x1b[1;37mTest", result.stdout)
+            # Invalid ANSI overrides must be rejected, not injected.
+            config.write_text(base + "label_color#status-id=31mBAD\n",
+                              encoding="utf-8")
+            invalid = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(invalid.returncode, 0, invalid.stderr)
+            self.assertIn(b"invalid label_color override", invalid.stderr)
+            self.assertIn(b"\x1b[1;34mStatus", invalid.stdout)
+            self.assertNotIn(b"31mBAD", invalid.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
