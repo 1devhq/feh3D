@@ -1010,6 +1010,9 @@ static char group_override_char[MAX_FIELDS][8];
 static int group_override_count = 0;
 static int is_refresh_pass = 0;     // 1 during the animation refresh tick
 static char label_color[32] = "35"; // default magenta
+static char label_color_target[MAX_FIELDS][64];
+static char label_color_override[MAX_FIELDS][32];
+static int label_color_count = 0;
 static int config_height = 0;       // 0 = auto (match info lines)
 static float size_scale = 1.0f;
 static float config_speed = 0.0f;
@@ -1108,6 +1111,21 @@ static void set_config_color(const char *key, const char *value, char *out,
   snprintf(out, size, escape ? "\033[1;%sm" : "%s", code);
 }
 
+/* Label selectors are matched first, then explicit IDs take precedence. */
+static const char *color_for_label(const char *label, const char *id) {
+  const char *color = label_color;
+  for (int i = 0; i < label_color_count; i++)
+    if (label_color_target[i][0] != '#' &&
+        strcasecmp(label_color_target[i], label) == 0)
+      color = label_color_override[i];
+  if (id && *id)
+    for (int i = 0; i < label_color_count; i++)
+      if (label_color_target[i][0] == '#' &&
+          strcmp(label_color_target[i] + 1, id) == 0)
+        color = label_color_override[i];
+  return color;
+}
+
 static void load_config(void) {
   const char *home = getenv("HOME");
   if (!home)
@@ -1146,6 +1164,33 @@ static void load_config(void) {
       char *val = line + 12;
       strip_inline_hint(val);
       set_config_color("label_color", val, label_color, sizeof(label_color), 0);
+      continue;
+    }
+    if (strncmp(line, "label_color#", 12) == 0 ||
+        strncmp(line, "label_color_", 12) == 0) {
+      int by_id = line[11] == '#';
+      char *eq = strchr(line + 12, '=');
+      if (eq && eq > line + 12) {
+        size_t n = (size_t)(eq - (line + 12));
+        char *value = eq + 1;
+        strip_inline_hint(value);
+        char color[32] = "";
+        set_config_color("label_color override", value, color, sizeof(color), 0);
+        if (n > 0 && n + (size_t)by_id < sizeof(label_color_target[0]) && color[0]) {
+          char key[64];
+          if (by_id) key[0] = '#';
+          memcpy(key + by_id, line + 12, n);
+          key[n + by_id] = '\0';
+          int i = 0;
+          while (i < label_color_count && strcmp(label_color_target[i], key) != 0)
+            i++;
+          if (i < MAX_FIELDS) {
+            if (i == label_color_count) label_color_count++;
+            snprintf(label_color_target[i], sizeof(label_color_target[i]), "%s", key);
+            snprintf(label_color_override[i], sizeof(label_color_override[i]), "%s", color);
+          }
+        }
+      }
       continue;
     }
     if (strncmp(line, "height=", 7) == 0) {
@@ -1544,7 +1589,9 @@ static void add_info(const char *label, const char *fmt, ...) {
   va_end(ap);
 
   char line[MAX_LINE_LEN];
-  snprintf(line, sizeof(line), "\033[1;%sm%s\033[0m: %s", label_color, label, val);
+  const char *color = color_for_label(label,
+      (current_field >= 0 && current_field < F_COUNT) ? field_id[current_field] : NULL);
+  snprintf(line, sizeof(line), "\033[1;%sm%s\033[0m: %s", color, label, val);
   sanitize_text(line);
 
   if (is_refresh_pass && current_field >= 0 && field_line[current_field] >= 0) {
@@ -1593,7 +1640,7 @@ static void add_custom_info(int index) {
   }
   char line[MAX_LINE_LEN];
   snprintf(line, sizeof(line), "\033[1;%sm%s\033[0m%s%s",
-           label_color, label, colon ? ": " : " ", value);
+           color_for_label(label, custom_id[index]), label, colon ? ": " : " ", value);
   add_line(line);
 }
 
@@ -4514,6 +4561,8 @@ int main(int argc, char **argv) {
           "    label_color=<color>      Label color (red, green, yellow, "
           "blue,\n"
           "                             magenta, cyan, white, or ANSI number)\n"
+          "    label_color_Label=<color> Override one visible field label\n"
+          "    label_color#id=<color>    Override a named field by ID\n"
           "    logo_outer=<color>       Extruded side color (same color format)\n"
           "    logo_inner=<color>       Front/back face color (same color format)\n"
           "    separator=<char>         Title separator character\n"
