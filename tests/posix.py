@@ -801,14 +801,37 @@ class FetchTests(unittest.TestCase):
 
 
     def test_png_graphics_modes_and_cpu_renderer(self):
+        def chunk(name, payload):
+            return (struct.pack(">I", len(payload)) + name + payload
+                    + struct.pack(">I", zlib.crc32(name + payload) & 0xffffffff))
+
+        def create_png(path):
+            # A genuine red and green RGB logo with a transparent hole.
+            w, h = 12, 12
+            raw = bytearray()
+            for y in range(h):
+                raw.append(0)
+                for x in range(w):
+                    if x in (0, w-1) or y in (0, h-1) or (4 <= x <= 7 and 4 <= y <= 7):
+                        raw.extend((0, 0, 0, 0))
+                    elif x < w//2:
+                        raw.extend((255, 20, 30, 255))
+                    else:
+                        raw.extend((20, 240, 50, 255))
+            data = (b"\x89PNG\r\n\x1a\n" +
+                    chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) +
+                    chunk(b"IDAT", zlib.compress(raw)) +
+                    chunk(b"IEND", b""))
+            path.write_bytes(data)
+
         def check_png(payload):
             self.assertTrue(payload.startswith(b"\x89PNG\r\n\x1a\n"))
             w, h = struct.unpack(">II", payload[16:24])
             self.assertGreater(w, 0)
             self.assertGreater(h, 0)
-            self.assertLessEqual(w, 2048)
-            self.assertLessEqual(h, 2048)
-            self.assertEqual(payload[25], 6)  # PNG RGBA
+            self.assertLessEqual(w, 1024)
+            self.assertLessEqual(h, 1024)
+            self.assertEqual(payload[25], 6)
             chunks = []
             at = 8
             while at + 12 <= len(payload):
@@ -823,48 +846,73 @@ class FetchTests(unittest.TestCase):
                 at += 12 + size
                 if kind == b"IEND":
                     break
-            uncompressed = zlib.decompress(b"".join(chunks))
-            self.assertEqual(len(uncompressed), h*(1+w*4))
-            self.assertTrue(any(
-                uncompressed[y*(1+w*4)+1+4*x+3]
-                for y in range(h) for x in range(w)))
-            return w, h
+            rgba_rows = zlib.decompress(b"".join(chunks))
+            self.assertEqual(len(rgba_rows), h * (1 + w*4))
+            self.assertTrue(any(rgba_rows[y*(1+w*4)+1+4*x+3]
+                                for y in range(h) for x in range(w)))
+            # Red and green must originate from input texture, not distro ASCII colors.
+            self.assertTrue(any(rgba_rows[y*(1+w*4)+1+4*x] > 180 and
+                                rgba_rows[y*(1+w*4)+1+4*x+1] < 100
+                                for y in range(h) for x in range(w)))
+            self.assertTrue(any(rgba_rows[y*(1+w*4)+1+4*x+1] > 180
+                                for y in range(h) for x in range(w)))
+            return rgba_rows
 
-        for mode in ("kitty", "iterm2"):
-            with self.subTest(mode=mode):
-                result = self.run_fetch(
-                    ["--graphics", mode, "--renderer", "cpu",
-                     "--frames", "1", "--no-info"])
-                self.assertEqual(result.returncode, 0, result.stderr)
-                if mode == "iterm2":
-                    match = re.search(
-                        rb"\x1b]1337;File=[^\x07:]+:([A-Za-z0-9+/=]+)\x07",
-                        result.stdout)
-                    self.assertIsNotNone(match)
-                    data = base64.b64decode(match.group(1), validate=True)
-                else:
-                    parts = re.findall(
-                        rb"\x1b_G([^;]*);([A-Za-z0-9+/=]+)\x1b\\",
-                        result.stdout)
-                    self.assertTrue(parts)
-                    self.assertIn(b"a=T", parts[0][0])
-                    self.assertIn(b"f=100", parts[0][0])
-                    self.assertIn(b"m=0", parts[-1][0])
-                    data = base64.b64decode(
-                        b"".join(p[1] for p in parts), validate=True)
-                check_png(data)
+        with tempfile.TemporaryDirectory(prefix="feh3d-png-logo-") as directory:
+            png = Path(directory) / "custom.png"
+            create_png(png)
+            frames = {}
+            for logo_mode in ("image", "extrude"):
+                for protocol in ("kitty", "iterm2"):
+                    with self.subTest(logo_mode=logo_mode, protocol=protocol):
+                        args = ["--graphics", protocol, "--logo-mode", logo_mode,
+                                "--logo-file", str(png), "--logo-thickness", "0.8",
+                                "--renderer", "cpu", "--frames", "1", "--no-info"]
+                        result = self.run_fetch(args)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        if protocol == "iterm2":
+                            match = re.search(
+                                rb"\x1b]1337;File=[^\x07:]+:([A-Za-z0-9+/=]+)\x07",
+                                result.stdout)
+                            self.assertIsNotNone(match)
+                            encoded = match.group(1)
+                        else:
+                            parts = re.findall(
+                                rb"\x1b_G([^;]*);([A-Za-z0-9+/=]+)\x1b\\",
+                                result.stdout)
+                            self.assertTrue(parts)
+                            self.assertIn(b"a=T", parts[0][0])
+                            self.assertIn(b"f=100", parts[0][0])
+                            encoded = b"".join(p[1] for p in parts)
+                        data = base64.b64decode(encoded, validate=True)
+                        frames[(logo_mode, protocol)] = check_png(data)
+            self.assertNotEqual(frames[("image", "kitty")],
+                                frames[("extrude", "kitty")])
 
-        auto = self.run_fetch(
-            ["--graphics", "auto", "--frames", "1", "--no-info"],
-            env_overrides={"TERM_PROGRAM": "iTerm.app", "KITTY_WINDOW_ID": "99"})
-        self.assertEqual(auto.returncode, 0, auto.stderr)
-        self.assertNotIn(b"\x1b]1337;File=", auto.stdout)
-        self.assertNotIn(b"\x1b_G", auto.stdout)
+            # The ASCII mode never sends a PNG, even if graphics is requested.
+            ascii_result = self.run_fetch(
+                ["--graphics", "kitty", "--logo-mode", "ascii",
+                 "--frames", "1", "--no-info"])
+            self.assertEqual(ascii_result.returncode, 0, ascii_result.stderr)
+            self.assertNotIn(b"\x1b_G", ascii_result.stdout)
 
-        for backend in ("gpu", "hybrid"):
-            result = self.run_fetch(["--renderer", backend, "--frames", "1"])
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b"not implemented", result.stderr)
+            # Auto graphics must degrade to ASCII when output is a pipe.
+            auto = self.run_fetch(
+                ["--graphics", "auto", "--logo-mode", "image",
+                 "--logo-file", str(png), "--frames", "1", "--no-info"],
+                env_overrides={"TERM_PROGRAM": "iTerm.app", "KITTY_WINDOW_ID": "99"})
+            self.assertEqual(auto.returncode, 0, auto.stderr)
+            self.assertNotIn(b"\x1b]1337;File=", auto.stdout)
+            self.assertNotIn(b"\x1b_G", auto.stdout)
+
+            missing = self.run_fetch(
+                ["--graphics", "kitty", "--logo-mode", "image",
+                 "--logo-file", str(png) + "-missing", "--frames", "1"])
+            self.assertNotEqual(missing.returncode, 0)
+            for backend in ("gpu", "hybrid"):
+                result = self.run_fetch(["--renderer", backend, "--frames", "1"])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b"not implemented", result.stderr)
 
 
 if __name__ == "__main__":
