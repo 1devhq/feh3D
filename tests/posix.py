@@ -951,5 +951,81 @@ class FetchTests(unittest.TestCase):
                 self.assertIn(b"not implemented", result.stderr)
 
 
+    def test_optional_image_decoders_are_invoked_without_shell(self):
+        with tempfile.TemporaryDirectory(prefix="feh3d-formats-") as directory:
+            root = Path(directory)
+            bindir = root / "bin"
+            bindir.mkdir()
+            # The mock decoder stands in for ImageMagick's optional format
+            # delegates: the project itself need not link to every codec.
+            script = bindir / "magick"
+            script.write_text(
+                "#!/usr/bin/env python3\n"
+                "import sys,struct,zlib\n"
+                "assert sys.argv[1].endswith('odd name;literal.svg')\n"
+                "assert sys.argv[-1]=='PNG32:-'\n"
+                "def ch(n,d):\n"
+                " return struct.pack('>I',len(d))+n+d+struct.pack('>I',zlib.crc32(n+d)&0xffffffff)\n"
+                "rows=b''.join(b'\\x00'+b'\\xc8\\x14\\x1e\\xff'*16 for _ in range(16))\n"
+                "sys.stdout.buffer.write(b'\\x89PNG\\r\\n\\x1a\\n'+"
+                "ch(b'IHDR',struct.pack('>IIBBBBB',16,16,8,6,0,0,0))"
+                "+ch(b'IDAT',zlib.compress(rows))+ch(b'IEND',b''))\n",
+                encoding="utf-8")
+            script.chmod(0o755)
+            svg = root / "odd name;literal.svg"
+            svg.write_text("<svg xmlns='http://www.w3.org/2000/svg'></svg>",
+                           encoding="utf-8")
+            result = self.run_fetch(
+                ["--logo-mode", "image", "--logo-file", str(svg),
+                 "--graphics", "iterm2", "--frames", "1", "--no-info"],
+                env_overrides={"PATH": str(bindir)+":"+os.environ.get("PATH","")})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b"\x1b]1337;File=", result.stdout)
+
+    def test_experimental_video_plays_frames_while_rotating(self):
+        with tempfile.TemporaryDirectory(prefix="feh3d-video-") as directory:
+            root = Path(directory)
+            bindir = root / "bin"
+            bindir.mkdir()
+            mock = bindir / "ffmpeg"
+            mock.write_text(
+                "#!/usr/bin/env python3\n"
+                "import os,sys\n"
+                "assert '-stream_loop' in sys.argv\n"
+                "assert '-vf' in sys.argv\n"
+                "assert '-an' in sys.argv\n"
+                "assert '-sn' in sys.argv\n"
+                "assert 'rawvideo' in sys.argv\n"
+                "assert sys.argv[sys.argv.index('-i')+1].endswith('clip test.mp4')\n"
+                "width=height=128\n"
+                "for red in (255,20):\n"
+                " frame=bytes([red,255-red,40,255])*(width*height)\n"
+                " sys.stdout.buffer.write(frame)\n"
+                " sys.stdout.buffer.flush()\n",
+                encoding="utf-8")
+            mock.chmod(0o755)
+            clip = root / "clip test.mp4"
+            clip.write_bytes(b"not real media: mock exercises frame transport")
+            env = {"PATH": str(bindir)+":"+os.environ.get("PATH","")}
+            args=["--logo-mode","video","--video-file",str(clip),
+                  "--video-fps","5","--video-shape","image",
+                  "--graphics","iterm2","--frames","2","--no-info"]
+            result=self.run_fetch(args,env_overrides=env)
+            self.assertEqual(result.returncode,0,result.stderr)
+            frames=re.findall(
+                rb"\x1b]1337;File=[^\x07:]+:([A-Za-z0-9+/=]+)\x07",
+                result.stdout)
+            self.assertEqual(len(frames),2,result.stderr)
+            self.assertNotEqual(frames[0],frames[1])
+            for encoded in frames:
+                self.assertTrue(base64.b64decode(encoded).startswith(
+                    b"\x89PNG\r\n\x1a\n"))
+            missing = self.run_fetch(
+                ["--logo-mode","video","--video-file",str(root/"no.mp4"),
+                 "--graphics","iterm2","--frames","1"],
+                env_overrides=env)
+            self.assertNotEqual(missing.returncode,0)
+
+
 if __name__ == "__main__":
     unittest.main()
