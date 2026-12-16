@@ -1021,6 +1021,7 @@ static int config_box_thickness = 0;
 static int config_box_edges = 0;
 static int config_box_style = 0;
 static int config_custom_colon = 1;
+static int config_persistent_shell = 0;
 static char config_title[256] = "";
 static char config_group_separator[8] = "";
 static int config_show_title = 1;
@@ -1197,6 +1198,14 @@ static void load_config(void) {
         fprintf(stderr, "feh3D: group_separator needs a single printable character\n");
       continue;
     }
+    if (strncmp(line, "persistent_shell=", 17) == 0) {
+      char *val = line + 17;
+      strip_inline_hint(val);
+      config_persistent_shell = (strcmp(val, "1") == 0 ||
+                                 strcasecmp(val, "yes") == 0 ||
+                                 strcasecmp(val, "true") == 0);
+      continue;
+    }
     if (strncmp(line, "custom_colon=", 13) == 0) {
       char *val = line + 13;
       strip_inline_hint(val);
@@ -1234,6 +1243,7 @@ static void load_config(void) {
     }
     if (strncmp(line, "custom_colon#", 13) == 0 ||
         strncmp(line, "custom_colon_", 13) == 0) {
+      int by_id = line[12] == '#';
       char *eq = strchr(line + 13, '=');
       if (eq && eq > line + 13) {
         char *val = eq + 1;
@@ -1247,17 +1257,22 @@ static void load_config(void) {
           enabled = 1;
         if (enabled >= 0) {
           int len = (int)(eq - (line + 13));
-          if (len < (int)sizeof(custom_colon_label[0])) {
+          if (len > 0 && len + by_id < (int)sizeof(custom_colon_label[0])) {
+            char key[64];
+            key[0] = '\0';
+            if (by_id)
+              key[0] = '#';
+            memcpy(key + by_id, line + 13, len);
+            key[len + by_id] = '\0';
             int i = 0;
             while (i < custom_colon_count &&
-                   !(strlen(custom_colon_label[i]) == (size_t)len &&
-                     strncmp(custom_colon_label[i], line + 13, len) == 0))
+                   strcmp(custom_colon_label[i], key) != 0)
               i++;
             if (i < MAX_CUSTOM) {
               if (i == custom_colon_count)
                 custom_colon_count++;
-              memcpy(custom_colon_label[i], line + 13, len);
-              custom_colon_label[i][len] = '\0';
+              snprintf(custom_colon_label[i], sizeof(custom_colon_label[i]),
+                       "%s", key);
               custom_colon_value[i] = enabled;
             }
           }
@@ -4528,7 +4543,8 @@ int main(int argc, char **argv) {
           "    custom_colon=<0/1>       Colon on custom labels\n"
           "    custom_colon_Label=<0/1> Override a single custom label\n"
           "    custom_colon#id=<0/1>    Override a custom field by ID\n"
-          "    group_separator#id=<char> Override a group by ID\n\n"
+          "    group_separator#id=<char> Override a group by ID\n"
+          "    persistent_shell=<0/1>   Run inside a tmux split on launch\n\n"
           "Logo: ~/.config/feh3D/logo.txt\n"
           "  Custom ASCII/Unicode logo. Add '# distro: <name>' as the\n"
           "  first line to set the color scheme.\n");
@@ -4651,6 +4667,20 @@ int main(int argc, char **argv) {
   float cli_size = size_scale, cli_depth = config_depth;
   config_defaults();
   if (!benchmark) load_config();
+  if (config_persistent_shell && argc == 1 &&
+      !getenv("FEH3D_SHELL_RENDER") && isatty(STDIN_FILENO) &&
+      isatty(STDOUT_FILENO)) {
+    char launcher[1024];
+    const char *slash = strrchr(argv[0], '/');
+    if (slash)
+      snprintf(launcher, sizeof(launcher), "%.*s/feh3D-shell",
+               (int)(slash - argv[0]), argv[0]);
+    else
+      snprintf(launcher, sizeof(launcher), "feh3D-shell");
+    execlp("sh", "sh", launcher, (char *)NULL);
+    perror("feh3D: shell launcher");
+    return 1;
+  }
   if (height_set) config_height = cli_height;
   if (size_set) size_scale = cli_size;
   if (depth_set) config_depth = cli_depth;
