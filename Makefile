@@ -29,5 +29,13 @@ tests/shared: tests/shared.c fetch.c Makefile
 test: feh3D tests/shared
 	./tests/shared
 	python3 tests/posix.py
+	$(MAKE) test-install
 
-.PHONY: install clean test
+test-install: feh3D
+	@set -eu; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT HUP INT TERM; \
+	  $(MAKE) --no-print-directory install DESTDIR="$tmp"; \
+	  test -x "$tmp$(PREFIX)/bin/feh3D"; \
+	  test "$(readlink "$tmp$(PREFIX)/bin/feh3d")" = "feh3D"; \
+	  "$tmp$(PREFIX)/bin/feh3d" --version >/dev/null
+
+.PHONY: install clean test test-install
