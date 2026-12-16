@@ -694,6 +694,49 @@ class FetchTests(unittest.TestCase):
             self.assertIn(b"After", result.stdout)
             self.assertNotIn(b"\x1b]52", result.stdout)
 
+    def test_standalone_text_colors_and_id_compatibility(self):
+        with tempfile.TemporaryDirectory(prefix="feh3d-text-color-") as directory:
+            home = Path(directory)
+            conf = home / ".config" / "feh3D"
+            conf.mkdir(parents=True)
+            (conf / "logo.txt").write_text("@@@\n", encoding="utf-8")
+            config = conf / "config"
+            base = (
+                "show_title=0\n"
+                "text=Ordinary uncolored?\n"
+                "text#heading=This is the heading\n"
+                "text#notice=Important information\n"
+                "custom_Status#status=Online\n"
+                "label_color#status=cyan\n"
+                "text_color=green\n"
+                "text_color#heading=red\n"
+                "text_color#notice=38;5;123\n"
+                "box#heading=1\n"
+                "box_style#heading=double\n"
+                "box#notice=1\n"
+            )
+            config.write_text(base, encoding="utf-8")
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b"\x1b[1;32mOrdinary uncolored?\x1b[0m", result.stdout)
+            self.assertIn(b"\x1b[1;31mThis is the heading\x1b[0m", result.stdout)
+            self.assertIn(b"\x1b[1;38;5;123mImportant information\x1b[0m", result.stdout)
+            self.assertIn(b"\x1b[1;36mStatus", result.stdout)
+            self.assertIn("╔", result.stdout.decode("utf-8", "replace"))
+            # Invalid colors cannot replace valid prior ID settings.
+            config.write_text(base + "text_color#heading=31mBAD\n", encoding="utf-8")
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b"invalid text_color override", result.stderr)
+            self.assertIn(b"\x1b[1;31mThis is the heading\x1b[0m", result.stdout)
+            self.assertNotIn(b"31mBAD", result.stdout)
+            # Default stays uncolored when text_color is not configured.
+            config.write_text("show_title=0\ntext#plain=Plain line\n", encoding="utf-8")
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b"Plain line", result.stdout)
+            self.assertNotIn(b"\x1b[1;", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
