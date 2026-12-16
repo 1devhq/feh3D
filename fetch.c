@@ -1024,6 +1024,11 @@ static char label_color[32] = "35"; // default magenta
 static char label_color_target[MAX_FIELDS][64];
 static char label_color_override[MAX_FIELDS][32];
 static int label_color_count = 0;
+/* Standalone text colors use the same ID-selector model as label colors. */
+static char text_color[32] = "";
+static char text_color_target[MAX_FIELDS][64];
+static char text_color_override[MAX_FIELDS][32];
+static int text_color_count = 0;
 static int config_height = 0;       // 0 = auto (match info lines)
 static float size_scale = 1.0f;
 static float config_speed = 0.0f;
@@ -1130,19 +1135,58 @@ static void set_config_color(const char *key, const char *value, char *out,
   snprintf(out, size, escape ? "\033[1;%sm" : "%s", code);
 }
 
-/* Label selectors are matched first, then explicit IDs take precedence. */
-static const char *color_for_label(const char *label, const char *id) {
-  const char *color = label_color;
-  for (int i = 0; i < label_color_count; i++)
-    if (label_color_target[i][0] != '#' &&
-        strcasecmp(label_color_target[i], label) == 0)
-      color = label_color_override[i];
+/* Shared selector rules for current/future color settings:
+   visible-name selectors first, explicit IDs second (ID wins). */
+static const char *color_for_selector(const char *fallback,
+    const char targets[][64], const char overrides[][32], int count,
+    const char *label, const char *id) {
+  const char *color = fallback;
+  if (label && *label)
+    for (int i = 0; i < count; i++)
+      if (targets[i][0] != '#' && strcasecmp(targets[i], label) == 0)
+        color = overrides[i];
   if (id && *id)
-    for (int i = 0; i < label_color_count; i++)
-      if (label_color_target[i][0] == '#' &&
-          strcmp(label_color_target[i] + 1, id) == 0)
-        color = label_color_override[i];
+    for (int i = 0; i < count; i++)
+      if (targets[i][0] == '#' && strcmp(targets[i] + 1, id) == 0)
+        color = overrides[i];
   return color;
+}
+static const char *color_for_label(const char *label, const char *id) {
+  return color_for_selector(label_color, label_color_target,
+      label_color_override, label_color_count, label, id);
+}
+static const char *color_for_text(const char *id) {
+  return color_for_selector(text_color, text_color_target,
+      text_color_override, text_color_count, NULL, id);
+}
+/* Reused by ID-based color options; invalid values leave earlier rules intact. */
+static void store_color_override(const char *setting, const char *line,
+    char targets[][64], char overrides[][32], int *count) {
+  size_t prefix = strlen(setting);
+  int by_id = line[prefix] == '#';
+  const char *name = line + prefix + 1;
+  const char *eq = strchr(name, '=');
+  if (!eq || eq == name) return;
+  size_t n = (size_t)(eq - name);
+  if (n + (size_t)by_id >= sizeof(targets[0])) return;
+  char value[64];
+  snprintf(value, sizeof(value), "%s", eq + 1);
+  strip_inline_hint(value);
+  char color[32] = "";
+  set_config_color(setting, value, color, sizeof(color), 0);
+  if (!color[0]) return;
+  char key[64];
+  if (by_id) key[0] = '#';
+  memcpy(key + by_id, name, n);
+  key[n + by_id] = '\0';
+  int i = 0;
+  while (i < *count && strcmp(targets[i], key) != 0) i++;
+  if (i == *count) {
+    if (*count >= MAX_FIELDS) return;
+    ++*count;
+  }
+  snprintf(targets[i], sizeof(targets[i]), "%s", key);
+  snprintf(overrides[i], sizeof(overrides[i]), "%s", color);
 }
 
 static int parse_local_box_setting(const char *line) {
@@ -1285,29 +1329,19 @@ static void load_config(void) {
     }
     if (strncmp(line, "label_color#", 12) == 0 ||
         strncmp(line, "label_color_", 12) == 0) {
-      int by_id = line[11] == '#';
-      char *eq = strchr(line + 12, '=');
-      if (eq && eq > line + 12) {
-        size_t n = (size_t)(eq - (line + 12));
-        char *value = eq + 1;
-        strip_inline_hint(value);
-        char color[32] = "";
-        set_config_color("label_color override", value, color, sizeof(color), 0);
-        if (n > 0 && n + (size_t)by_id < sizeof(label_color_target[0]) && color[0]) {
-          char key[64];
-          if (by_id) key[0] = '#';
-          memcpy(key + by_id, line + 12, n);
-          key[n + by_id] = '\0';
-          int i = 0;
-          while (i < label_color_count && strcmp(label_color_target[i], key) != 0)
-            i++;
-          if (i < MAX_FIELDS) {
-            if (i == label_color_count) label_color_count++;
-            snprintf(label_color_target[i], sizeof(label_color_target[i]), "%s", key);
-            snprintf(label_color_override[i], sizeof(label_color_override[i]), "%s", color);
-          }
-        }
-      }
+      store_color_override("label_color", line, label_color_target,
+                           label_color_override, &label_color_count);
+      continue;
+    }
+    if (strncmp(line, "text_color=", 11) == 0) {
+      char *val = line + 11;
+      strip_inline_hint(val);
+      set_config_color("text_color", val, text_color, sizeof(text_color), 0);
+      continue;
+    }
+    if (strncmp(line, "text_color#", 11) == 0) {
+      store_color_override("text_color", line, text_color_target,
+                           text_color_override, &text_color_count);
       continue;
     }
     if (strncmp(line, "height=", 7) == 0) {
@@ -4833,7 +4867,9 @@ int main(int argc, char **argv) {
           "    ---                      Blank line separator\n"
           "    custom_Label=value       Static field (e.g. custom_Pronouns=he/him)\n"
           "    text=<content>           Show literal text without a label\n"
-          "    text#id=<content>        Named text, usable with box#id\n\n"
+          "    text#id=<content>        Named text, usable with box#id\n"
+          "    text_color=<color>       Default standalone text color\n"
+          "    text_color#id=<color>    Color a named standalone text entry\n\n"
           "  Extra disks:\n"
           "    disk=/home               Show additional mount point\n"
           "    disk=/data               (repeat for multiple mounts)\n\n"
@@ -5132,7 +5168,15 @@ int main(int argc, char **argv) {
       } else if (id >= F_TEXT_BASE && id < F_TEXT_BASE + text_count) {
         int ti = id - F_TEXT_BASE;
         current_field = id;
-        add_line(text_value[ti]);
+        const char *color = color_for_text(text_id[ti]);
+        if (color[0]) {
+          char rendered[MAX_LINE_LEN];
+          snprintf(rendered, sizeof(rendered), "\033[1;%sm%s\033[0m",
+                   color, text_value[ti]);
+          add_line(rendered);
+        } else {
+          add_line(text_value[ti]);
+        }
         current_field = -1;
       } else if (id == F_COLORS) {
         current_field = -1;
