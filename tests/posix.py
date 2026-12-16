@@ -800,6 +800,42 @@ class FetchTests(unittest.TestCase):
             self.assertNotIn("╔", result.stdout.decode("utf-8", "replace"))
 
 
+    def test_image_transport_preserves_aspect_and_does_not_clear_placement(self):
+        with tempfile.TemporaryDirectory(prefix="feh3d-image-layout-") as directory:
+            image_path = Path(directory) / "logo.png"
+            width = height = 8
+            raw = b"".join(
+                b"\x00" + b"\xff\x20\x40\xff" * width for _ in range(height))
+            def chunk(name, data):
+                return (struct.pack(">I", len(data)) + name + data +
+                        struct.pack(">I", zlib.crc32(name + data) & 0xffffffff))
+            image_path.write_bytes(
+                b"\x89PNG\r\n\x1a\n" +
+                chunk(b"IHDR", struct.pack(">IIBBBBB", width, height,
+                                            8, 6, 0, 0, 0)) +
+                chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+            result = self.run_fetch(
+                ["--logo-mode", "image", "--logo-file", str(image_path),
+                 "--graphics", "iterm2", "--frames", "2", "--no-info"])
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.count(b"\x1b]1337;File="), 2)
+            self.assertIn(b"preserveAspectRatio=1", result.stdout)
+            self.assertNotIn(b"preserveAspectRatio=0", result.stdout)
+            # The image area must not be wiped before each replacement.
+            self.assertNotIn(b"\x1b[K", result.stdout)
+            frames = re.findall(
+                rb"\x1b]1337;File=[^\x07:]+:([A-Za-z0-9+/=]+)\x07",
+                result.stdout)
+            self.assertEqual(len(frames), 2)
+            png = base64.b64decode(frames[0], validate=True)
+            width_px, height_px = struct.unpack(">II", png[16:24])
+            self.assertEqual(width_px % 8, 0)
+            self.assertEqual(height_px % 16, 0)
+            self.assertGreater(width_px, 0)
+            self.assertGreater(height_px, 0)
+            # Frames differ because the actual slab rotates in 3D.
+            self.assertNotEqual(frames[0], frames[1])
+
     def test_png_graphics_modes_and_cpu_renderer(self):
         def chunk(name, payload):
             return (struct.pack(">I", len(payload)) + name + payload
