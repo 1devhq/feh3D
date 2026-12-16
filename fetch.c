@@ -1135,6 +1135,24 @@ static void set_config_color(const char *key, const char *value, char *out,
   snprintf(out, size, escape ? "\033[1;%sm" : "%s", code);
 }
 
+/* Comma-separated IDs are aliases of one entry (e.g. cpu#main,hardware).
+   Exact token matching prevents an ID "cpu" from matching "cpu-extra".
+   All ID-driven features share this matcher. */
+static int id_list_matches(const char *aliases, const char *wanted) {
+  if (!aliases || !wanted || !*wanted || !*aliases) return 0;
+  size_t n = strlen(wanted);
+  const char *start = aliases;
+  while (*start) {
+    const char *end = strchr(start, ',');
+    if (!end) end = start + strlen(start);
+    if ((size_t)(end - start) == n && !strncmp(start, wanted, n))
+      return 1;
+    if (!*end) break;
+    start = end + 1;
+  }
+  return 0;
+}
+
 /* Shared selector rules for current/future color settings:
    visible-name selectors first, explicit IDs second (ID wins). */
 static const char *color_for_selector(const char *fallback,
@@ -1147,7 +1165,7 @@ static const char *color_for_selector(const char *fallback,
         color = overrides[i];
   if (id && *id)
     for (int i = 0; i < count; i++)
-      if (targets[i][0] == '#' && strcmp(targets[i] + 1, id) == 0)
+      if (targets[i][0] == '#' && id_list_matches(id, targets[i] + 1))
         color = overrides[i];
   return color;
 }
@@ -1276,7 +1294,7 @@ static struct local_box resolved_box(const char *label, const char *id, int grou
     for (int i=0;i<count;i++) {
       int is_id = entries[i].selector[0]=='#';
       if (is_id != pass) continue;
-      if (is_id ? (!id || !*id || strcmp(entries[i].selector+1,id)) :
+      if (is_id ? (!id_list_matches(id, entries[i].selector+1)) :
                   (!label || strcasecmp(entries[i].selector,label)))
         continue;
       if (entries[i].enabled>=0) b.enabled=entries[i].enabled;
@@ -1646,7 +1664,8 @@ static void load_config(void) {
     // Separator: a line of dashes
     if (strcmp(line, "---") == 0 ||
         (strncmp(line, "---#", 4) == 0 && line[4])) {
-      if (field_count < MAX_FIELDS) {
+      if (field_count < MAX_FIELDS && group_count < MAX_FIELDS &&
+          (line[3] != '#' || strlen(line + 4) < sizeof(group_id[0]))) {
         field_order[field_count++] = F_SEPARATOR;
         snprintf(group_id[group_count], sizeof(group_id[0]), "%s",
                  line[3] == '#' ? line + 4 : "");
@@ -1690,8 +1709,11 @@ static void load_config(void) {
         int llen = (int)(eq - (line + 7));
         char *hash = memchr(line + 7, '#', llen);
         if (hash && hash + 1 < eq) {
-          snprintf(custom_id[custom_count], sizeof(custom_id[0]), "%.*s",
-                   (int)(eq - hash - 1), hash + 1);
+          if ((size_t)(eq - hash - 1) < sizeof(custom_id[0]))
+            snprintf(custom_id[custom_count], sizeof(custom_id[0]), "%.*s",
+                     (int)(eq - hash - 1), hash + 1);
+          else
+            custom_id[custom_count][0] = '\0';
           llen = (int)(hash - (line + 7));
         } else {
           custom_id[custom_count][0] = '\0';
@@ -1716,9 +1738,13 @@ static void load_config(void) {
           (line[name_len] == '\0' ||
            (line[name_len] == '#' && line[name_len + 1]))) {
         int id = field_map[i].id;
-        if (line[name_len] == '#')
-          snprintf(field_id[id], sizeof(field_id[0]), "%s",
-                   line + name_len + 1);
+        if (line[name_len] == '#') {
+          if (strlen(line + name_len + 1) < sizeof(field_id[0]))
+            snprintf(field_id[id], sizeof(field_id[0]), "%s",
+                     line + name_len + 1);
+          else
+            fprintf(stderr, "feh3D: field ID list too long\n");
+        }
         if (!field_enabled[id] && field_count < MAX_FIELDS) {
           field_enabled[id] = 1;
           field_order[field_count++] = id;
@@ -1835,7 +1861,7 @@ static void add_custom_info(int index) {
   if (custom_id[index][0]) {
     for (int i = 0; i < custom_colon_count; i++) {
       if (custom_colon_label[i][0] == '#' &&
-          strcmp(custom_colon_label[i] + 1, custom_id[index]) == 0) {
+          id_list_matches(custom_id[index], custom_colon_label[i] + 1)) {
         colon = custom_colon_value[i];
         break;
       }
@@ -1866,7 +1892,7 @@ static void apply_group_separators(void) {
     int group = group_index[i];
     if (group >= 0 && group < group_count && group_id[group][0]) {
       for (int k = 0; k < group_override_count; k++) {
-        if (strcmp(group_id[group], group_override_id[k]) == 0) {
+        if (id_list_matches(group_id[group], group_override_id[k])) {
           symbol = group_override_char[k];
           break;
         }
@@ -4869,6 +4895,7 @@ int main(int argc, char **argv) {
           "    custom_Label=value       Static field (e.g. custom_Pronouns=he/him)\n"
           "    text=<content>           Show literal text without a label\n"
           "    text#id=<content>        Named text, usable with box#id\n"
+          "    IDs: #one,two,three       Multiple aliases for the same item\n"
           "    text_color=<color>       Default standalone text color\n"
           "    text_color#id=<color>    Color a named standalone text entry\n\n"
           "  Extra disks:\n"
