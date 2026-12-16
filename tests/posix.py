@@ -536,5 +536,36 @@ class FetchTests(unittest.TestCase):
             self.assertLessEqual(abs(resized - fresh), 1)
 
 
+    def test_id_based_config_without_persistent_shell(self):
+        with tempfile.TemporaryDirectory(prefix="feh3d-id-test-") as directory:
+            home = Path(directory)
+            config_dir = home / ".config" / "feh3D"
+            config_dir.mkdir(parents=True)
+            (config_dir / "logo.txt").write_text("@@@\n", encoding="utf-8")
+            config = config_dir / "config"
+            base = (
+                "show_title=0\n"
+                "os#primary-os\n"
+                "---#hardware\n"
+                "custom_Status#status=Running\n"
+                "custom_colon=1\n"
+                "custom_colon_Status=1\n"
+                "group_separator=─\n"
+                "group_separator#hardware=═\n"
+            )
+            config.write_text(base + "custom_colon#status=0\n", encoding="utf-8")
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", result.stdout).decode("utf-8", "replace")
+            self.assertIn("Status Running", output)
+            self.assertNotIn("Status: Running", output)
+            self.assertIn("═", output)
+            config.write_text(base + "custom_colon#status=1\n", encoding="utf-8")
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", result.stdout).decode("utf-8", "replace")
+            self.assertIn("Status: Running", output)
+
+
 if __name__ == "__main__":
     unittest.main()
