@@ -1,6 +1,6 @@
 # Configuration
 
-fetch is configured through `~/.config/fetch/config`. If the file doesn't exist, all fields are shown in the default order.
+fetch is configured through `~/.config/feh3D/config`. If the file doesn't exist, all fields are shown in the default order.
 
 ## Fields
 
@@ -91,6 +91,27 @@ box=1
 ```
 
 Draw a Unicode box around the system info. `0` = off (default), `1` = on. Also accepts `yes`/`no`/`true`/`false`.
+
+Additional settings are independent of the `box` toggle:
+
+```ini
+title=LoremIpsum
+group_separator=─
+custom_colon=0
+box_thickness=thick
+box_edges=sharp
+box_style=dashed
+```
+
+`title` overrides the user@host heading, retaining the existing title separator.
+`group_separator` replaces `---` gaps with repeated copies of one printable UTF-8 character, sized to the widest information line. Empty disables it.
+`custom_colon=0` removes the colon from custom field labels while leaving built-in labels unchanged.
+`box_thickness` accepts `thin` (default) or `thick`.
+`box_edges` accepts `rounded` (default) or `sharp`.
+`box_style` accepts `solid` (default), `double`, `dashed`, or `dotted`.
+Double borders use dedicated double-line glyphs regardless of thickness and edge selections. Unicode does not have heavy rounded corners, so thick rounded borders fall back to sharp corners.
+
+The main config and custom logo live in `~/.config/feh3D/`. Existing `~/.config/fetch/` files are read as a fallback when their feh3D counterparts do not exist.
 
 ```
 shading=.,-~:;=!*#$@

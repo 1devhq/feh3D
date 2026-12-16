@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 
-EXECUTABLE = Path(__file__).resolve().parents[1] / "fetch"
+EXECUTABLE = Path(__file__).resolve().parents[1] / "feh3D"
 
 
 class FetchTests(unittest.TestCase):
@@ -91,7 +91,7 @@ class FetchTests(unittest.TestCase):
             self.assertNotIn(b"\x1b", baseline.stdout)
             self.assertRegex(baseline.stdout, rb"Rendered 25 frames in [0-9.]+ seconds")
             self.assertRegex(baseline.stdout, rb"[0-9.]+ FPS, [0-9.]+ ms/frame")
-            config_dir = home / ".config" / "fetch"
+            config_dir = home / ".config" / "feh3D"
             config_dir.mkdir(parents=True)
             (config_dir / "config").write_text("size=invalid\nspin=z\nshading_mode=blocks\n")
             (config_dir / "logo.txt").write_text("@@\n")
@@ -137,7 +137,7 @@ class FetchTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
-            config_dir = home / ".config" / "fetch"
+            config_dir = home / ".config" / "feh3D"
             config_dir.mkdir(parents=True)
             (config_dir / "logo.txt").write_text("@@@\n")
             result = self.run_fetch(["--no-info", "--duration", "0.1"], home,
@@ -230,7 +230,7 @@ class FetchTests(unittest.TestCase):
     def test_show_title(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
-            config_dir = home / ".config" / "fetch"
+            config_dir = home / ".config" / "feh3D"
             config_dir.mkdir(parents=True)
             (config_dir / "logo.txt").write_text("  XX  \nXXXXXX\n  XX  \n")
             config = config_dir / "config"
@@ -252,10 +252,78 @@ class FetchTests(unittest.TestCase):
                         self.assertIn(b"Test: visible", output)
                         self.assertEqual("╭".encode() in output, bool(box))
 
+    def test_custom_appearance(self):
+        with tempfile.TemporaryDirectory(prefix="feh3D-test-") as directory:
+            home = Path(directory)
+            config_dir = home / ".config" / "feh3D"
+            config_dir.mkdir(parents=True)
+            (config_dir / "logo.txt").write_text("@@@\n")
+            config = config_dir / "config"
+            config.write_text(
+                "title=siLinux\nseparator=~\ngroup_separator=─\n"
+                "custom_colon=0\nbox=1\nbox_thickness=thick\n"
+                "box_edges=sharp\nbox_style=dashed\n"
+                "custom_Test=visible\n---\ncustom_Again=value\n"
+            )
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", result.stdout)
+            self.assertIn(b"siLinux", output)
+            self.assertIn(b"~~~~~~~", output)
+            self.assertIn(b"Test visible", output)
+            self.assertIn(b"Again value", output)
+            self.assertNotIn(b"Test:", output)
+            self.assertIn("┏".encode(), output)
+            self.assertIn("╍".encode(), output)
+            self.assertIn("╏".encode(), output)
+            self.assertIn("─".encode(), output)
+
+    def test_box_styles(self):
+        with tempfile.TemporaryDirectory(prefix="feh3D-test-") as directory:
+            home = Path(directory)
+            config_dir = home / ".config" / "feh3D"
+            config_dir.mkdir(parents=True)
+            (config_dir / "logo.txt").write_text("@@@\n")
+            config = config_dir / "config"
+            settings = [
+                ("thin", "rounded", "solid", "╭", "─", "│"),
+                ("thin", "sharp", "solid", "┌", "─", "│"),
+                ("thick", "sharp", "solid", "┏", "━", "┃"),
+                ("thin", "sharp", "dashed", "┌", "╌", "╎"),
+                ("thick", "sharp", "dotted", "┏", "┅", "┇"),
+                ("thick", "rounded", "solid", "┏", "━", "┃"),
+                ("thick", "rounded", "double", "╔", "═", "║"),
+            ]
+            for thickness, edges, style, corner, horizontal, vertical in settings:
+                with self.subTest(thickness=thickness, edges=edges, style=style):
+                    config.write_text(
+                        f"show_title=0\nbox=1\nbox_thickness={thickness}\n"
+                        f"box_edges={edges}\nbox_style={style}\ncustom_Test=visible\n"
+                    )
+                    result = self.run_fetch(["--frames", "1"], home)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(corner.encode(), result.stdout)
+                    self.assertIn(horizontal.encode(), result.stdout)
+                    self.assertIn(vertical.encode(), result.stdout)
+
+    def test_legacy_config_fallback(self):
+        with tempfile.TemporaryDirectory(prefix="feh3D-test-") as directory:
+            home = Path(directory)
+            old_config_dir = home / ".config" / "fetch"
+            old_config_dir.mkdir(parents=True)
+            (old_config_dir / "logo.txt").write_text("@@@\n")
+            (old_config_dir / "config").write_text(
+                "show_title=0\ncustom_Legacy=loaded\n"
+            )
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", result.stdout)
+            self.assertIn(b"Legacy: loaded", output)
+
     def test_shading_and_cli_precedence(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
-            config_dir = home / ".config" / "fetch"
+            config_dir = home / ".config" / "feh3D"
             config_dir.mkdir(parents=True)
             (config_dir / "logo.txt").write_text("  @@  \n@@@@@@\n  @@  \n", encoding="utf-8")
             config = config_dir / "config"
@@ -278,7 +346,7 @@ class FetchTests(unittest.TestCase):
     def test_zero_and_negative_config_speed(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
-            config_dir = home / ".config" / "fetch"
+            config_dir = home / ".config" / "feh3D"
             config_dir.mkdir(parents=True)
             (config_dir / "logo.txt").write_text("  @@  \n@@@@@@\n  @@  \n")
             config = config_dir / "config"
@@ -296,7 +364,7 @@ class FetchTests(unittest.TestCase):
     def test_rotation_cli_precedence(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
-            config_dir = home / ".config" / "fetch"
+            config_dir = home / ".config" / "feh3D"
             config_dir.mkdir(parents=True)
             (config_dir / "logo.txt").write_text("@@    \n@@@@@@\n  @@  \n")
             config = config_dir / "config"
@@ -329,7 +397,7 @@ class FetchTests(unittest.TestCase):
     def test_invalid_config_numbers(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
-            config_dir = home / ".config" / "fetch"
+            config_dir = home / ".config" / "feh3D"
             config_dir.mkdir(parents=True)
             (config_dir / "logo.txt").write_text("  @@  \n@@@@@@\n  @@  \n")
             config = config_dir / "config"
@@ -348,7 +416,7 @@ class FetchTests(unittest.TestCase):
     def test_minimal_logos(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
-            config_dir = home / ".config" / "fetch"
+            config_dir = home / ".config" / "feh3D"
             config_dir.mkdir(parents=True)
             for logo in ["@\n", "@@@\n", "@\n@\n@\n"]:
                 with self.subTest(logo=logo):
@@ -360,7 +428,7 @@ class FetchTests(unittest.TestCase):
     def test_truncated_utf8_info(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
-            config_dir = home / ".config" / "fetch"
+            config_dir = home / ".config" / "feh3D"
             config_dir.mkdir(parents=True)
             (config_dir / "logo.txt").write_text("# distro: gentoo\n@@@\n")
             (config_dir / "config").write_text("---\n" * 29 + "locale\n")
@@ -376,7 +444,7 @@ class FetchTests(unittest.TestCase):
     def test_terminal_controls_in_config(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
-            config_dir = home / ".config" / "fetch"
+            config_dir = home / ".config" / "feh3D"
             config_dir.mkdir(parents=True)
             (config_dir / "logo.txt").write_text("# distro: gentoo\n@@@\n")
             payload = (b"\x1b]52;c;YXVkaXQ=\x07\x1bPpayload\x1b\\"
@@ -404,7 +472,7 @@ class FetchTests(unittest.TestCase):
     def test_color_validation(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
-            config_dir = home / ".config" / "fetch"
+            config_dir = home / ".config" / "feh3D"
             config_dir.mkdir(parents=True)
             (config_dir / "logo.txt").write_text("# distro: gentoo\n@@@\n")
             config = config_dir / "config"
@@ -431,7 +499,7 @@ class FetchTests(unittest.TestCase):
     def test_escape_number_limits(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
-            config_dir = home / ".config" / "fetch"
+            config_dir = home / ".config" / "feh3D"
             config_dir.mkdir(parents=True)
             (config_dir / "logo.txt").write_bytes(
                 b"# distro: gentoo\n\x1b[" + b"9" * 100 + b"m@@@\n"
@@ -456,7 +524,7 @@ class FetchTests(unittest.TestCase):
     def test_size_kept_after_resize(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
-            config_dir = home / ".config" / "fetch"
+            config_dir = home / ".config" / "feh3D"
             config_dir.mkdir(parents=True)
             (config_dir / "logo.txt").write_text(("@" * 30 + "\n") * 12)
             args = ["--no-info", "--no-color", "--rotate-y", "--size", "1.5",
