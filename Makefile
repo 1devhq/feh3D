@@ -2,7 +2,7 @@ CC ?= cc
 CFLAGS ?= -O2
 PREFIX ?= /usr
 LDFLAGS ?=
-LDLIBS = -lm
+LDLIBS = -lm -lz
 VERSION := $(shell cat VERSION)
 CODENAME ?= Overclocked ASCII
 
@@ -12,7 +12,7 @@ ifeq ($(UNAME_S),Darwin)
   LDLIBS += -framework IOKit -framework CoreFoundation
 endif
 
-feh3D: fetch.c VERSION Makefile
+feh3D: fetch.c terminal_graphics.h VERSION Makefile
 	$(CC) $(CFLAGS) $(LDFLAGS) -DFETCH_VERSION='"$(VERSION)"' -DFETCH_CODENAME='"$(CODENAME)"' -DFETCH_ARCH='"$(UNAME_M)"' -DFETCH_OS='"$(UNAME_S)"' -o $@ $< $(LDLIBS)
 
 # Atomic replacement avoids "Text file busy" when upgrading a running binary.
@@ -43,7 +43,7 @@ upgrade: feh3D
 clean:
 	rm -f feh3D tests/shared
 
-tests/shared: tests/shared.c fetch.c Makefile
+tests/shared: tests/shared.c fetch.c terminal_graphics.h Makefile
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
 
 test: feh3D tests/shared
