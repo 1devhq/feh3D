@@ -646,5 +646,54 @@ class FetchTests(unittest.TestCase):
             self.assertIn("GPU:", decoded)
 
 
+    def test_standalone_text_with_ids_and_boxes(self):
+        with tempfile.TemporaryDirectory(prefix="feh3d-text-test-") as directory:
+            home = Path(directory)
+            conf = home / ".config" / "feh3D"
+            conf.mkdir(parents=True)
+            (conf / "logo.txt").write_text("@@@\n", encoding="utf-8")
+            (conf / "config").write_text(
+                "show_title=0\n"
+                "text=Welcome to feh3D!\n"
+                "text#notice=Just plain text, not a label: value\n"
+                "text#banner=Line with = equals sign\n"
+                "custom_Status#state=Running\n"
+                "box#notice=1\n"
+                "box_style#notice=double\n"
+                "box#banner=1\n"
+                "box_style#banner=dotted\n"
+                "box_spacing=1\n",
+                encoding="utf-8"
+            )
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rendered = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", result.stdout).decode("utf-8", "replace")
+            self.assertIn("Welcome to feh3D!", rendered)
+            self.assertIn("Just plain text, not a label: value", rendered)
+            self.assertIn("Line with = equals sign", rendered)
+            self.assertIn("Status: Running", rendered)
+            self.assertIn("╔", rendered)
+            self.assertIn("┄", rendered)
+            self.assertNotIn("text: Welcome", rendered)
+            self.assertNotIn("banner:", rendered)
+
+    def test_standalone_text_sanitizes_terminal_controls(self):
+        with tempfile.TemporaryDirectory(prefix="feh3d-text-safe-") as directory:
+            home = Path(directory)
+            conf = home / ".config" / "feh3D"
+            conf.mkdir(parents=True)
+            (conf / "logo.txt").write_text("@@@\n", encoding="utf-8")
+            (conf / "config").write_bytes(
+                b"show_title=0\ntext#safe=Before"
+                + b"\x1b]52;c;YXVkaXQ=\x07"
+                + b"After\n"
+            )
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b"Before", result.stdout)
+            self.assertIn(b"After", result.stdout)
+            self.assertNotIn(b"\x1b]52", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
