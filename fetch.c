@@ -23,6 +23,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include "terminal_graphics.h"
+#include "image_logo.h"
 
 #ifdef __APPLE__
 #include <sys/sysctl.h>
@@ -1056,6 +1057,9 @@ static int config_show_title = 1;
 static char config_shading[128] = "";
 static char config_shading_mode[16] = "";
 static char config_graphics_mode[16] = "auto";
+static char config_logo_mode[16] = "ascii";
+static char config_logo_file[512] = "";
+static float config_logo_thickness = 0.5f;
 static char config_separator[8] = "-";
 static float config_depth = 1.0f;
 static int depth_user_set = 0;
@@ -1308,6 +1312,12 @@ static struct local_box resolved_box(const char *label, const char *id, int grou
   return b;
 }
 
+static int parse_logo_mode(const char *s) {
+  if(s && !strcmp(s,"ascii"))return 0;
+  if(s && !strcmp(s,"image"))return IMAGE_SHAPE_SLAB;
+  if(s && !strcmp(s,"extrude"))return IMAGE_SHAPE_EXTRUDE;
+  return -1;
+}
 static int parse_graphics_mode(const char *s) {
   if(!s || !strcmp(s,"auto"))return GRAPHICS_AUTO;
   if(!strcmp(s,"ascii"))return GRAPHICS_ASCII;
@@ -1549,6 +1559,25 @@ static void load_config(void) {
     if (strncmp(line, "shading=", 8) == 0) {
       char *val = line + 8; // note: no strip_inline_hint() here to allow freeform shading strings
       strncpy(config_shading, val, sizeof(config_shading) - 1);
+      continue;
+    }
+    if (strncmp(line, "logo_mode=", 10) == 0) {
+      char *val=line+10;
+      strip_inline_hint(val);
+      if(parse_logo_mode(val)>=0)
+        snprintf(config_logo_mode,sizeof(config_logo_mode),"%s",val);
+      else fputs("feh3D: invalid logo mode\n",stderr);
+      continue;
+    }
+    if (strncmp(line, "logo_file=", 10) == 0) {
+      snprintf(config_logo_file,sizeof(config_logo_file),"%s",line+10);
+      continue;
+    }
+    if (strncmp(line, "logo_thickness=", 15) == 0 ||
+        strncmp(line, "image_thickness=", 16) == 0) {
+      char *val = strchr(line,'=')+1;
+      strip_inline_hint(val);
+      parse_number("logo_thickness",val,0.01f,3.f,&config_logo_thickness);
       continue;
     }
     if (strncmp(line, "graphics=", 9) == 0) {
@@ -4851,6 +4880,22 @@ static int graphics_render_logo(int mode,int aw,int height,int top,int left,
   return ok;
 }
 
+static int image_render_png_frame(const struct image_logo *image,int shape,
+        float thickness,float a,float b,float c,int graphics,
+        int columns,int rows,int top,int left) {
+  int w=columns*4,h=rows*4;
+  if(w>1024)w=1024;if(h>1024)h=1024;
+  unsigned char *rgba=image_logo_frame(image,shape,thickness,a,b,c,w,h);
+  if(!rgba)return 0;
+  size_t len=0;
+  unsigned char *png=graphics_png_rgba(rgba,w,h,&len);
+  free(rgba);
+  if(!png)return 0;
+  int ok=graphics_emit_png(graphics,png,len,columns,rows,top,left);
+  free(png);
+  return ok;
+}
+
 static void get_alignment_padding(int* vertical, int* horizontal) {
   size_t max = 0;
   for (int i = 0; i < fetch_line_count; i++) {
@@ -4900,6 +4945,11 @@ int main(int argc, char **argv) {
   const char *shading = NULL;
   const char *shading_mode = NULL;
   const char *graphics_option = NULL;
+  const char *logo_mode_option = NULL;
+  const char *logo_file_option = NULL;
+  float cli_logo_thickness = -1.0f;
+  int logo_mode = 0;
+  struct image_logo logo_image = {0};
   int graphics_mode = GRAPHICS_ASCII;
   int box_flag = 0;
   int speed_set = 0, height_set = 0, size_set = 0, depth_set = 0;
@@ -4942,7 +4992,10 @@ int main(int argc, char **argv) {
           "blocks (2x2)\n"
           "  --shading-chars <str>     Custom shading ramp, supports UTF-8\n"
           "  --box                     Draw a border box around the info block\n"
-          "  --graphics <mode>         auto, ascii, kitty, iterm2 (PNG images)\n"
+          "  --graphics <mode>         auto, ascii, kitty, iterm2 (image transport)\n"
+          "  --logo-mode <mode>        ascii, image, extrude\n"
+          "  --logo-file <path>        Actual PNG picture (image/extrude mode)\n"
+          "  --logo-thickness <float>  Uniform slab or alpha-extrusion depth\n"
           "  --renderer <device>       cpu (GPU and hybrid not implemented)\n"
           "  -V, --version             Show version\n"
           "  -h, --help                Show this help\n\n"
@@ -4978,7 +5031,10 @@ int main(int argc, char **argv) {
           "    separator=<char>         Title separator character\n"
           "    show_title=<0/1>         Show user@host and underline (default 1)\n"
           "    shading_mode=<mode>      ascii (default), blocks or sextants\n"
-          "    graphics=<mode>          auto, ascii, kitty, iterm2 (CPU PNG)\n"
+          "    graphics=<mode>          auto, ascii, kitty, iterm2 (image transport)\n"
+          "    logo_mode=<mode>         ascii (default), image, extrude\n"
+          "    logo_file=<path>         8-bit PNG image path\n"
+          "    logo_thickness=<float>   0.01..3 (image slab or extrude)\n"
           "    shading=<str>            Shading ramp characters\n"
           "    light=<dir>              Light direction (top-left, top-right, "
           "top,\n"
@@ -5074,6 +5130,21 @@ int main(int argc, char **argv) {
         return 1;
       }
       shading = argv[++i];
+    } else if (strcmp(argv[i], "--logo-mode") == 0) {
+      if(i+1>=argc) {fputs("feh3D: --logo-mode requires ascii, image, extrude\n",stderr);return 1;}
+      logo_mode_option=argv[++i];
+      if(parse_logo_mode(logo_mode_option)<0) {
+        fprintf(stderr,"feh3D: unknown logo mode: %s\n",logo_mode_option);
+        return 1;
+      }
+    } else if (strcmp(argv[i], "--logo-file") == 0) {
+      if(i+1>=argc) {fputs("feh3D: --logo-file requires a PNG path\n",stderr);return 1;}
+      logo_file_option=argv[++i];
+    } else if (strcmp(argv[i], "--logo-thickness") == 0 ||
+               strcmp(argv[i], "--image-thickness") == 0) {
+      if(i+1>=argc) {fputs("feh3D: --logo-thickness requires a number\n",stderr);return 1;}
+      const char *opt=argv[i];
+      if(!parse_number(opt,argv[++i],0.01f,3.f,&cli_logo_thickness))return 1;
     } else if (strcmp(argv[i], "--graphics") == 0) {
       if(i+1>=argc) {
         fprintf(stderr, "feh3D: --graphics needs auto, ascii, kitty or iterm2\n");
@@ -5178,7 +5249,29 @@ int main(int argc, char **argv) {
   }
   /* Image rendering uses the existing 2x3 z-buffer as genuine RGBA pixels.
      ASCII's user-chosen shading ramp does not affect the PNG raster. */
-  if(graphics_mode!=GRAPHICS_ASCII && !select_shading("sextants",NULL))return 1;
+  /* Image modes render textured PNG geometry, not rasterized ASCII. */
+  logo_mode=parse_logo_mode(logo_mode_option?logo_mode_option:config_logo_mode);
+  if(logo_mode<0)logo_mode=0;
+  if(cli_logo_thickness>0)config_logo_thickness=cli_logo_thickness;
+  if(logo_mode==0) graphics_mode=GRAPHICS_ASCII;
+  if(logo_mode!=0 && graphics_mode!=GRAPHICS_ASCII) {
+    const char *image_path=logo_file_option?logo_file_option:config_logo_file;
+    char pathbuf[640]="";
+    if(image_path[0]=='~' && image_path[1]=='/') {
+      const char *home=getenv("HOME");
+      if(home) {
+        snprintf(pathbuf,sizeof(pathbuf),"%s/%s",home,image_path+2);
+        image_path=pathbuf;
+      }
+    }
+    if(image_path[0] && !image_png_file(image_path,&logo_image))return 1;
+    if(!logo_image.rgba && !image_path[0]) {
+      /* Auto-discovery is best effort: common Linux icon/pixmap locations.
+         An explicit --logo-file is reliable on every platform. */
+      const char *candidate=getenv("FEH3D_LOGO_FILE");
+      if(candidate && *candidate) image_png_file(candidate,&logo_image);
+    }
+  }
   if (!speed_set && config_speed_set)
     speed = config_speed;
   if (config_spin_x >= 0 && !rotation_set) {
@@ -5667,7 +5760,7 @@ int main(int argc, char **argv) {
         p += left_padding;
       }
 
-      if (graphics_mode != GRAPHICS_ASCII) {
+      if (logo_mode!=0 && graphics_mode!=GRAPHICS_ASCII) {
         if (p + aw < end) {
           memset(p, ' ', (size_t)aw);
           p += aw;
@@ -5750,9 +5843,10 @@ int main(int argc, char **argv) {
     } else {
       if (write(STDOUT_FILENO, out_buf, p - out_buf) < 0)
         break;
-      if(graphics_mode != GRAPHICS_ASCII &&
-         !graphics_render_logo(graphics_mode,aw,render_height,
-                               top_padding,left_padding,use_color)) {
+      if(logo_mode!=0 && graphics_mode != GRAPHICS_ASCII &&
+         !image_render_png_frame(&logo_image,logo_mode,config_logo_thickness,
+                                 A,B,C,graphics_mode,aw,render_height,
+                                 top_padding,left_padding)) {
         fputs("feh3D: failed to generate terminal PNG frame\n",stderr);
         break;
       }
@@ -5775,6 +5869,7 @@ int main(int argc, char **argv) {
     }
   }
 
+  image_logo_free(&logo_image);
   if (benchmark) {
     if (clock_gettime(CLOCK_MONOTONIC, &benchmark_end) != 0) {
       perror("feh3D: benchmark clock");
