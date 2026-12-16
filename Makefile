@@ -1,6 +1,6 @@
 CC ?= cc
 CFLAGS ?= -O2
-PREFIX ?= /usr/local
+PREFIX ?= /usr
 LDFLAGS ?=
 LDLIBS = -lm
 VERSION := $(shell cat VERSION)
@@ -18,6 +18,7 @@ feh3D: fetch.c VERSION Makefile
 install: feh3D
 	install -d $(DESTDIR)$(PREFIX)/bin
 	install -m 755 feh3D $(DESTDIR)$(PREFIX)/bin/feh3D
+	ln -sfn feh3D $(DESTDIR)$(PREFIX)/bin/feh3d
 
 clean:
 	rm -f feh3D tests/shared
