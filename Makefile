@@ -20,7 +20,15 @@ install: feh3D
 	install -d "$(DESTDIR)$(PREFIX)/bin"
 	install -m 755 feh3D "$(DESTDIR)$(PREFIX)/bin/.feh3D.new"
 	mv -f "$(DESTDIR)$(PREFIX)/bin/.feh3D.new" "$(DESTDIR)$(PREFIX)/bin/feh3D"
-	ln -sfn feh3D "$(DESTDIR)$(PREFIX)/bin/feh3d"
+	@# On case-insensitive macOS filesystems feh3D and feh3d are one file.
+	@# Do NOT replace that binary with a symlink to itself.
+	@if [ -e "$(DESTDIR)$(PREFIX)/bin/feh3d" ] && \
+	   [ ! -L "$(DESTDIR)$(PREFIX)/bin/feh3d" ] && \
+	   cmp -s "$(DESTDIR)$(PREFIX)/bin/feh3D" "$(DESTDIR)$(PREFIX)/bin/feh3d"; then \
+	  :; \
+	else \
+	  ln -sfn feh3D "$(DESTDIR)$(PREFIX)/bin/feh3d"; \
+	fi
 
 # Upgrade a previous installation after updating this source checkout.
 # When migrating Linux's old /usr/local/bin install to /usr/bin,
@@ -56,7 +64,7 @@ test-install: feh3D
 	rm -rf tests/.install-stage
 	$(MAKE) --no-print-directory install DESTDIR=$(CURDIR)/tests/.install-stage
 	test -x tests/.install-stage$(PREFIX)/bin/feh3D
-	test -L tests/.install-stage$(PREFIX)/bin/feh3d
+	test -x tests/.install-stage$(PREFIX)/bin/feh3d
 	tests/.install-stage$(PREFIX)/bin/feh3d --version >/dev/null
 	rm -rf tests/.install-stage
 
@@ -68,7 +76,7 @@ test-upgrade: feh3D
 	ln -s feh3D tests/.upgrade-stage/usr/local/bin/feh3d
 	$(MAKE) --no-print-directory upgrade PREFIX=/usr DESTDIR="$(CURDIR)/tests/.upgrade-stage"
 	test -x tests/.upgrade-stage/usr/bin/feh3D
-	test -L tests/.upgrade-stage/usr/bin/feh3d
+	test -x tests/.upgrade-stage/usr/bin/feh3d
 	tests/.upgrade-stage/usr/bin/feh3d --version >/dev/null
 	test ! -e tests/.upgrade-stage/usr/local/bin/feh3D
 	test ! -L tests/.upgrade-stage/usr/local/bin/feh3d
