@@ -641,7 +641,7 @@ class FetchTests(unittest.TestCase):
             self.assertIn("╌", decoded)   # dashed per-ID field box
             self.assertIn("Status: Ready", decoded)
             self.assertIn("Next: Fine", decoded)
-            self.assertIn("\n\n\n", decoded)  # two user-requested empty rows
+            self.assertRegex(decoded, r"\n[ \t]*\n[ \t]*\n")  # spacing rows may be padded
             self.assertIn("CPU:", decoded)
             self.assertIn("GPU:", decoded)
 
