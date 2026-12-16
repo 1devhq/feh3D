@@ -1,6 +1,41 @@
 # Configuration
 
-fetch is configured through `~/.config/feh3D/config`. If the file doesn't exist, all fields are shown in the default order.
+feh3D (also runnable as `feh3d` after installation) is configured through `~/.config/feh3D/config`. If the file doesn't exist, all fields are shown in the default order.
+
+## Quick example (including newer options)
+
+Create `~/.config/feh3D/config` using the following text. Keys such as `title`, `group_separator`, `custom_colon`, `box_thickness`, `box_edges`, and `box_style` are settings in this file, not terminal commands.
+
+```ini
+os
+host
+kernel
+uptime
+---
+cpu
+gpu
+memory
+---
+packages
+shell
+displaymanager
+powerprofile
+custom_Project=feh3D
+
+title=siLinux
+show_title=1
+separator=─
+group_separator=─
+custom_colon=0
+box=1
+box_thickness=thick
+box_edges=sharp
+box_style=dashed
+v_alignment=top
+h_alignment=left
+```
+
+To run it after installing, use either `feh3D` or `feh3d`. The install prefix defaults to `/usr` on Linux (`/usr/bin`); macOS users should choose `PREFIX=/usr/local` because `/usr/bin` is system-protected.
 
 ## Fields
 
@@ -15,6 +50,7 @@ packages
 shell
 display
 wm
+displaymanager
 theme
 icons
 font
@@ -27,6 +63,7 @@ swap
 disk
 ip
 battery
+powerprofile
 locale
 colors
 ```
@@ -179,6 +216,15 @@ height=36
 ```
 
 Override the render height in rows. Default is auto (matches the number of info lines).
+
+## Layout alignment
+
+```ini
+v_alignment=top
+h_alignment=left
+```
+
+`v_alignment` accepts `top` (default), `center`, or `bottom`; `h_alignment` accepts `left` (default), `center`, or `right`. They position the 3D logo within its rendering area.
 
 ## Extra disks
 
