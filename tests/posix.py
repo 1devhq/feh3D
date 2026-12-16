@@ -320,6 +320,132 @@ class FetchTests(unittest.TestCase):
             output = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", result.stdout)
             self.assertIn(b"Legacy: loaded", output)
 
+    def test_scoped_custom_colons(self):
+        with tempfile.TemporaryDirectory(prefix="feh3D-test-") as directory:
+            home = Path(directory)
+            config_dir = home / ".config" / "feh3D"
+            config_dir.mkdir(parents=True)
+            (config_dir / "logo.txt").write_text("@@@\n")
+            config = config_dir / "config"
+            for global_colon, override, expected in [
+                (0, 1, (b"Project: feh3D", b"Owner 1devhq")),
+                (1, 0, (b"Project feh3D", b"Owner: 1devhq")),
+            ]:
+                for order in (0, 1):
+                    with self.subTest(global_colon=global_colon,
+                                      override=override, order=order):
+                        rules = [
+                            f"custom_colon={global_colon}",
+                            f"custom_colon#project={override}",
+                            "custom_Project#project=feh3D",
+                            "custom_Owner#owner=1devhq",
+                        ]
+                        if order:
+                            rules.reverse()
+                        config.write_text("\n".join(rules) + "\n")
+                        result = self.run_fetch(["--frames", "1"], home)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        clean = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", result.stdout)
+                        for fragment in expected:
+                            self.assertIn(fragment, clean)
+                        self.assertNotIn(b"#project", clean)
+
+    def test_scoped_group_separators(self):
+        with tempfile.TemporaryDirectory(prefix="feh3D-test-") as directory:
+            home = Path(directory)
+            config_dir = home / ".config" / "feh3D"
+            config_dir.mkdir(parents=True)
+            (config_dir / "logo.txt").write_text("@@@\n")
+            config = config_dir / "config"
+            for backwards in (False, True):
+                for global_character, override_character in [("─", "·"), ("", "━")]:
+                    with self.subTest(backwards=backwards, global_character=global_character,
+                                      override_character=override_character):
+                        settings = [
+                            f"group_separator={global_character}",
+                            f"group_separator#hardware={override_character}",
+                            "show_title=0",
+                            "custom_Top=top",
+                            "---#hardware",
+                            "custom_Cpu=cpu",
+                            "---#footer",
+                            "custom_Footer=end",
+                        ]
+                        if backwards:
+                            settings = settings[2:] + settings[:2]
+                        config.write_text("\n".join(settings) + "\n")
+                        result = self.run_fetch(["--frames", "1"], home)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        clean = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", result.stdout)
+                        self.assertIn(override_character.encode(), clean)
+                        if global_character:
+                            self.assertIn(global_character.encode(), clean)
+
+    def test_legacy_custom_colon_override(self):
+        with tempfile.TemporaryDirectory(prefix="feh3D-test-") as directory:
+            home = Path(directory)
+            config_dir = home / ".config" / "feh3D"
+            config_dir.mkdir(parents=True)
+            (config_dir / "logo.txt").write_text("@@@\n")
+            (config_dir / "config").write_text(
+                "custom_colon=1\ncustom_colon_Project=0\ncustom_Project=feh3D\n"
+            )
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            clean = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", result.stdout)
+            self.assertIn(b"Project feh3D", clean)
+            self.assertNotIn(b"Project: feh3D", clean)
+
+    def test_shell_launcher_tty(self):
+        launcher = Path(__file__).resolve().parents[1] / "feh3D-shell"
+        with tempfile.TemporaryDirectory(prefix="feh3D-shell-") as directory:
+            home = Path(directory)
+            tools = home / "bin"
+            tools.mkdir()
+            for name in ("bash", "zsh", "fish"):
+                executable = tools / name
+                executable.write_text("#!/bin/sh\nexit 0\n")
+                executable.chmod(0o755)
+            tmux = tools / "tmux"
+            tmux.write_text(
+                "#!/bin/sh\n"
+                "printf '%s\\n' \"$*\" >> \"$FEH3D_TMUX_LOG\"\n"
+                "if [ \"$1\" = display-message ]; then printf '%%0\\n'; fi\n"
+            )
+            tmux.chmod(0o755)
+            config_dir = home / ".config" / "feh3D"
+            config_dir.mkdir(parents=True)
+            (config_dir / "config").write_text("shell_lines=8\n")
+            for shell in ("bash", "zsh", "fish"):
+                for term in ("linux", "xterm-256color"):
+                    with self.subTest(shell=shell, term=term):
+                        log = home / "tmux.log"
+                        log.write_text("")
+                        master, slave = pty.openpty()
+                        try:
+                            fcntl.ioctl(slave, termios.TIOCSWINSZ,
+                                        struct.pack("HHHH", 30, 100, 0, 0))
+                            env = os.environ.copy()
+                            env.update({
+                                "HOME": str(home), "SHELL": "/bin/" + shell,
+                                "PATH": str(tools) + os.pathsep + env["PATH"],
+                                "FEH3D_TMUX_LOG": str(log), "TERM": term,
+                            })
+                            proc = subprocess.run(
+                                ["sh", str(launcher), shell], stdin=slave,
+                                stdout=slave, stderr=slave, env=env, timeout=10,
+                            )
+                        finally:
+                            os.close(master)
+                            os.close(slave)
+                        self.assertEqual(proc.returncode, 0)
+                        calls = log.read_text()
+                        self.assertIn("new-session -d", calls)
+                        self.assertIn("split-window -v -b -l 21", calls)
+                        self.assertIn("FEH3D_SHELL_RENDER=1", calls)
+                        self.assertIn("select-pane -t %0", calls)
+                        self.assertIn("attach-session", calls)
+
     def test_shading_and_cli_precedence(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
