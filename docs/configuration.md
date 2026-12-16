@@ -39,6 +39,33 @@ For upgrades, update your source checkout (`git pull --ff-only`) and run `make &
 
 To run it after installing, use either `feh3D` or `feh3d`. The install prefix defaults to `/usr` on Linux (`/usr/bin`); macOS users should choose `PREFIX=/usr/local` because `/usr/bin` is system-protected.
 
+## Additional image formats and experimental video
+
+**Still images:** PNG decodes natively. JPEG/JPG, SVG, WebP, JPEG XL (`.jxl`), GIF, AVIF, TIFF, HEIC and other formats can be used **when ImageMagick or FFmpeg is installed with support for that codec**. Detection is based on the file contents and decoder, not merely the filename. Format support depends on the local decoder build: JPEG XL is not guaranteed. Animated-image formats currently load their first frame unless used through video mode. For SVG, rendering a still image requires an SVG-capable delegate.
+
+```sh
+feh3d --logo-mode image --logo-file ~/Pictures/logo.webp --graphics iterm2
+feh3d --logo-mode extrude --logo-file ~/Pictures/logo.svg --graphics kitty
+feh3d --logo-mode image --logo-file ~/Pictures/logo.jxl --graphics kitty
+```
+
+**Experimental video:** Run a local video as a rotating textured slab or alpha-extruded shape. FFmpeg streams bounded 128×128 RGBA frames at 1–15 FPS; video loops, audio is disabled, and 3D rotation runs while the texture changes. MP4, WebM, MOV, MKV, APNG and animated formats work when your FFmpeg decoder can open them. It is experimental, CPU-rendered, and may be slow or flicker depending on the terminal.
+
+```ini
+logo_mode=video
+video_file=~/Videos/logo.webm
+video_fps=10
+video_shape=image
+logo_thickness=0.4
+graphics=auto
+```
+
+```sh
+feh3d --logo-mode video --video-file ~/Videos/logo.mp4 --video-fps 10 --video-shape extrude --graphics iterm2
+```
+
+**Security and limits:** Only existing local regular files are accepted. External decoders are launched with explicit argument arrays, not through a shell. Installed third-party decoders process the media, so use trusted files and keep them updated. Native PNG input has a 1024×1024 pixel / 16 MiB file limit; video frames are capped at 128×128 and 15 FPS. GPU and hybrid raster backends are still unsupported.
+
 ## Logo modes and actual image rendering
 
 `logo_mode=ascii` (default) keeps the existing **ASCII / blocks / sextants** terminal character renderer. This is separate from the image transport selected with `graphics=`.
