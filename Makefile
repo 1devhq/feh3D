@@ -12,20 +12,20 @@ ifeq ($(UNAME_S),Darwin)
   LDLIBS += -framework IOKit -framework CoreFoundation
 endif
 
-fetch: fetch.c VERSION Makefile
+feh3D: fetch.c VERSION Makefile
 	$(CC) $(CFLAGS) $(LDFLAGS) -DFETCH_VERSION='"$(VERSION)"' -DFETCH_CODENAME='"$(CODENAME)"' -DFETCH_ARCH='"$(UNAME_M)"' -DFETCH_OS='"$(UNAME_S)"' -o $@ $< $(LDLIBS)
 
-install: fetch
+install: feh3D
 	install -d $(DESTDIR)$(PREFIX)/bin
-	install -m 755 fetch $(DESTDIR)$(PREFIX)/bin/fetch
+	install -m 755 feh3D $(DESTDIR)$(PREFIX)/bin/feh3D
 
 clean:
-	rm -f fetch tests/shared
+	rm -f feh3D tests/shared
 
 tests/shared: tests/shared.c fetch.c Makefile
 	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LDLIBS)
 
-test: fetch tests/shared
+test: feh3D tests/shared
 	./tests/shared
 	python3 tests/posix.py
 
