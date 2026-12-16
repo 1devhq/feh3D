@@ -1173,7 +1173,8 @@ static void store_color_override(const char *setting, const char *line,
   snprintf(value, sizeof(value), "%s", eq + 1);
   strip_inline_hint(value);
   char color[32] = "";
-  set_config_color(setting, value, color, sizeof(color), 0);
+  set_config_color(!strcmp(setting, "label_color") ? "label_color override" : "text_color override",
+                   value, color, sizeof(color), 0);
   if (!color[0]) return;
   char key[64];
   if (by_id) key[0] = '#';
