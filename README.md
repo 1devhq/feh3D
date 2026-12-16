@@ -22,6 +22,33 @@ Press any key to stop. The keypress passes through to the shell, so it
 works as a startup fetch. Ctrl-C works too (but is less cool). Click and
 drag the logo to rotate it by hand, release to fling it spinning.
 
+## Image formats and experimental video
+
+**Still images:** PNG decodes natively. JPEG/JPG, SVG, WebP, JPEG XL (`.jxl`), GIF, AVIF, TIFF, HEIC and other formats can be used **when ImageMagick or FFmpeg is installed with support for that codec**. Detection is based on the file contents and decoder, not merely the filename. Format support depends on the local decoder build: JPEG XL is not guaranteed. Animated-image formats currently load their first frame unless used through video mode. For SVG, rendering a still image requires an SVG-capable delegate.
+
+```sh
+feh3d --logo-mode image --logo-file ~/Pictures/logo.webp --graphics iterm2
+feh3d --logo-mode extrude --logo-file ~/Pictures/logo.svg --graphics kitty
+feh3d --logo-mode image --logo-file ~/Pictures/logo.jxl --graphics kitty
+```
+
+**Experimental video:** Run a local video as a rotating textured slab or alpha-extruded shape. FFmpeg streams bounded 128×128 RGBA frames at 1–15 FPS; video loops, audio is disabled, and 3D rotation runs while the texture changes. MP4, WebM, MOV, MKV, APNG and animated formats work when your FFmpeg decoder can open them. It is experimental, CPU-rendered, and may be slow or flicker depending on the terminal.
+
+```ini
+logo_mode=video
+video_file=~/Videos/logo.webm
+video_fps=10
+video_shape=image
+logo_thickness=0.4
+graphics=auto
+```
+
+```sh
+feh3d --logo-mode video --video-file ~/Videos/logo.mp4 --video-fps 10 --video-shape extrude --graphics iterm2
+```
+
+**Security and limits:** Only existing local regular files are accepted. External decoders are launched with explicit argument arrays, not through a shell. Installed third-party decoders process the media, so use trusted files and keep them updated. Native PNG input has a 1024×1024 pixel / 16 MiB file limit; video frames are capped at 128×128 and 15 FPS. GPU and hybrid raster backends are still unsupported.
+
 ## Three distinct logo modes
 
 feh3D now has three separate logo renderers. **ASCII mode** keeps the original ASCII, blocks and sextants shading. **Image mode** maps the *actual PNG* (a distro icon or user-supplied picture) onto the front and back of a rotating rectangular 3D slab, with **uniform adjustable thickness across the entire image**. **Extrude mode** uses the image's alpha silhouette to construct a thicker cut-out shape with side walls along its opaque edges.
