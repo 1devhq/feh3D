@@ -39,6 +39,29 @@ For upgrades, update your source checkout (`git pull --ff-only`) and run `make &
 
 To run it after installing, use either `feh3D` or `feh3d`. The install prefix defaults to `/usr` on Linux (`/usr/bin`); macOS users should choose `PREFIX=/usr/local` because `/usr/bin` is system-protected.
 
+## Terminal image rendering
+
+feh3D supports CPU-rendered image frames of the rotating 3D logo. Frames are encoded as RGBA PNG images and displayed in terminals with the Kitty graphics protocol or iTerm2 inline-image support:
+
+```ini
+graphics=auto
+```
+
+The settings are `auto` (default), `ascii` (original text renderer), `kitty` (Kitty-compatible graphics), and `iterm2` (OSC 1337 inline PNG). On recognized interactive iTerm2, Kitty, Ghostty, and WezTerm sessions, `auto` selects the corresponding graphics protocol. Unknown or noninteractive terminals fall back to ASCII; terminal image support cannot be universally detected from the terminal name alone.
+
+Command-line overrides:
+
+```sh
+feh3d --graphics auto
+feh3d --graphics kitty --frames 120
+feh3d --graphics iterm2
+feh3d --graphics ascii
+feh3d --renderer cpu
+```
+
+The CPU backend runs the program's existing 3D projection, depth and lighting calculations; the terminal compositing PNGs may be GPU-accelerated independently. **Native GPU and CPU+GPU hybrid rendering are not implemented yet**; `--renderer gpu` and `--renderer hybrid` fail with a clear message. feh3D does not convert an image file into 3D geometry in this mode. Its source logo is still the configured ASCII/Unicode logo.
+
+Forced graphics modes can send image escape codes into captures or terminals that do not support them, so prefer `auto` unless you know your terminal. If the image flickers or fails to display, use `graphics=ascii`. The PNG backend depends on system zlib (`-lz`), available via Linux and macOS development toolchains.
 ## Fields
 
 List field names one per line to show them, in the order you want. Comment out or remove fields to hide them. If a config file exists, only the fields listed in it are shown.
