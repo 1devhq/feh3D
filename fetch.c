@@ -22,6 +22,7 @@
 #include <limits.h>
 #include <ctype.h>
 #include <errno.h>
+#include "terminal_graphics.h"
 
 #ifdef __APPLE__
 #include <sys/sysctl.h>
@@ -1054,6 +1055,7 @@ static char config_group_separator[8] = "";
 static int config_show_title = 1;
 static char config_shading[128] = "";
 static char config_shading_mode[16] = "";
+static char config_graphics_mode[16] = "auto";
 static char config_separator[8] = "-";
 static float config_depth = 1.0f;
 static int depth_user_set = 0;
@@ -1306,6 +1308,14 @@ static struct local_box resolved_box(const char *label, const char *id, int grou
   return b;
 }
 
+static int parse_graphics_mode(const char *s) {
+  if(!s || !strcmp(s,"auto"))return GRAPHICS_AUTO;
+  if(!strcmp(s,"ascii"))return GRAPHICS_ASCII;
+  if(!strcmp(s,"kitty"))return GRAPHICS_KITTY;
+  if(!strcmp(s,"iterm2"))return GRAPHICS_ITERM2;
+  return -1;
+}
+
 static void load_config(void) {
   const char *home = getenv("HOME");
   if (!home)
@@ -1539,6 +1549,14 @@ static void load_config(void) {
     if (strncmp(line, "shading=", 8) == 0) {
       char *val = line + 8; // note: no strip_inline_hint() here to allow freeform shading strings
       strncpy(config_shading, val, sizeof(config_shading) - 1);
+      continue;
+    }
+    if (strncmp(line, "graphics=", 9) == 0) {
+      char *val = line + 9;
+      strip_inline_hint(val);
+      if (parse_graphics_mode(val) >= 0)
+        snprintf(config_graphics_mode, sizeof(config_graphics_mode), "%s", val);
+      else fprintf(stderr, "feh3D: invalid graphics mode\n");
       continue;
     }
     if (strncmp(line, "shading_mode=", 13) == 0) {
@@ -4789,6 +4807,50 @@ static void set_distro_colors(const char *distro) {
   }
 }
 
+/* CPU image backend: turn the shaded 3D depth/color buffers into RGBA
+   pixels, rather than selecting glyphs. Real PNG frames are then displayed by
+   the terminal via Kitty graphics or the iTerm2 inline-image protocol. */
+static int graphics_render_logo(int mode,int aw,int height,int top,int left,
+                                 int use_color) {
+  int w=aw*sub_cols,h=height*sub_rows;
+  if(w<1||h<1||w>2048||h>2048)return 0;
+  size_t bytes=(size_t)w*(size_t)h*4;
+  unsigned char *rgba=calloc(1,bytes);
+  if(!rgba)return 0;
+  static const unsigned char palette[8][3]={
+    {20,20,20},{235,72,79},{80,220,115},{245,214,91},
+    {99,154,255},{219,112,250},{77,222,225},{245,245,250}
+  };
+  const char *inner=strrchr(color_inner,';');
+  const char *outer=strrchr(color_outer,';');
+  int base_inner=inner?atoi(inner+1):37;
+  int base_outer=outer?atoi(outer+1):35;
+  for(int y=0;y<h;y++) for(int x=0;x<w;x++) {
+    if(zbuf[y][x]<=0)continue;
+    int cc=colorbuf[y][x],ansi=(cc==1)?base_inner:base_outer;
+    if(logo_has_ansi && cc>=30 && cc<=97)ansi=cc;
+    int idx=(ansi>=90&&ansi<=97)?ansi-90:
+            (ansi>=30&&ansi<=37)?ansi-30:7;
+    if(!use_color)idx=7;
+    float light=lumbuf[y][x];
+    if(light<0)light=0;
+    if(light>1)light=1;
+    float shade=.20f+.80f*light;
+    size_t p=((size_t)y*w+(size_t)x)*4;
+    rgba[p]=(unsigned char)(palette[idx][0]*shade);
+    rgba[p+1]=(unsigned char)(palette[idx][1]*shade);
+    rgba[p+2]=(unsigned char)(palette[idx][2]*shade);
+    rgba[p+3]=255;
+  }
+  size_t size=0;
+  unsigned char *png=graphics_png_rgba(rgba,w,h,&size);
+  free(rgba);
+  if(!png)return 0;
+  int ok=graphics_emit_png(mode,png,size,aw,height,top,left);
+  free(png);
+  return ok;
+}
+
 static void get_alignment_padding(int* vertical, int* horizontal) {
   size_t max = 0;
   for (int i = 0; i < fetch_line_count; i++) {
@@ -4837,6 +4899,8 @@ int main(int argc, char **argv) {
   float duration = 0.0f;
   const char *shading = NULL;
   const char *shading_mode = NULL;
+  const char *graphics_option = NULL;
+  int graphics_mode = GRAPHICS_ASCII;
   int box_flag = 0;
   int speed_set = 0, height_set = 0, size_set = 0, depth_set = 0;
   int rotation_set = 0;
@@ -4878,6 +4942,8 @@ int main(int argc, char **argv) {
           "blocks (2x2)\n"
           "  --shading-chars <str>     Custom shading ramp, supports UTF-8\n"
           "  --box                     Draw a border box around the info block\n"
+          "  --graphics <mode>         auto, ascii, kitty, iterm2 (PNG images)\n"
+          "  --renderer <device>       cpu (GPU and hybrid not implemented)\n"
           "  -V, --version             Show version\n"
           "  -h, --help                Show this help\n\n"
           "Press any key or Ctrl-C to exit. Drag the logo to rotate it.\n"
@@ -4912,6 +4978,7 @@ int main(int argc, char **argv) {
           "    separator=<char>         Title separator character\n"
           "    show_title=<0/1>         Show user@host and underline (default 1)\n"
           "    shading_mode=<mode>      ascii (default), blocks or sextants\n"
+          "    graphics=<mode>          auto, ascii, kitty, iterm2 (CPU PNG)\n"
           "    shading=<str>            Shading ramp characters\n"
           "    light=<dir>              Light direction (top-left, top-right, "
           "top,\n"
@@ -5007,6 +5074,27 @@ int main(int argc, char **argv) {
         return 1;
       }
       shading = argv[++i];
+    } else if (strcmp(argv[i], "--graphics") == 0) {
+      if(i+1>=argc) {
+        fprintf(stderr, "feh3D: --graphics needs auto, ascii, kitty or iterm2\n");
+        return 1;
+      }
+      graphics_option=argv[++i];
+      if(parse_graphics_mode(graphics_option)<0) {
+        fprintf(stderr, "feh3D: unknown graphics mode: %s\n",graphics_option);
+        return 1;
+      }
+    } else if (strcmp(argv[i], "--renderer") == 0) {
+      if(i+1>=argc) {
+        fputs("feh3D: --renderer needs cpu, gpu or hybrid\n",stderr);return 1;
+      }
+      const char *device=argv[++i];
+      if(strcmp(device,"cpu")) {
+        if(!strcmp(device,"gpu") || !strcmp(device,"hybrid"))
+          fputs("feh3D: GPU and hybrid raster backends are not implemented; use --renderer cpu\n",stderr);
+        else fprintf(stderr,"feh3D: unknown renderer: %s\n",device);
+        return 1;
+      }
     } else if (strcmp(argv[i], "--shading-mode") == 0) {
       if (i + 1 >= argc) {
         fprintf(stderr, "feh3D: option '%s' requires an argument\n", argv[i]);
@@ -5072,6 +5160,12 @@ int main(int argc, char **argv) {
     get_term_size(&term_rows, &term_cols);
   }
 
+  int requested_graphics=parse_graphics_mode(
+      graphics_option?graphics_option:config_graphics_mode);
+  if(requested_graphics<0)requested_graphics=GRAPHICS_AUTO;
+  graphics_mode=graphics_resolve(requested_graphics);
+  if(benchmark)graphics_mode=GRAPHICS_ASCII;
+
   // Shading: CLI flags, then config, then the ascii default
   if (!shading && config_shading[0])
     shading = config_shading;
@@ -5082,6 +5176,9 @@ int main(int argc, char **argv) {
             shading_mode);
     return 1;
   }
+  /* Image rendering uses the existing 2x3 z-buffer as genuine RGBA pixels.
+     ASCII's user-chosen shading ramp does not affect the PNG raster. */
+  if(graphics_mode!=GRAPHICS_ASCII && !select_shading("sextants",NULL))return 1;
   if (!speed_set && config_speed_set)
     speed = config_speed;
   if (config_spin_x >= 0 && !rotation_set) {
@@ -5570,7 +5667,12 @@ int main(int argc, char **argv) {
         p += left_padding;
       }
 
-      if (!use_color) {
+      if (graphics_mode != GRAPHICS_ASCII) {
+        if (p + aw < end) {
+          memset(p, ' ', (size_t)aw);
+          p += aw;
+        }
+      } else if (!use_color) {
         for (int j = 0; j < aw && p + 8 < end; j++) {
           int c = 0;
           const char *sc = cell_glyph(i, j, smax, &c);
@@ -5648,6 +5750,12 @@ int main(int argc, char **argv) {
     } else {
       if (write(STDOUT_FILENO, out_buf, p - out_buf) < 0)
         break;
+      if(graphics_mode != GRAPHICS_ASCII &&
+         !graphics_render_logo(graphics_mode,aw,render_height,
+                               top_padding,left_padding,use_color)) {
+        fputs("feh3D: failed to generate terminal PNG frame\n",stderr);
+        break;
+      }
       rendered_frames++;
       if (max_frames > 0 && rendered_frames >= (unsigned long long)max_frames)
         break;
