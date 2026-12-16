@@ -35,6 +35,8 @@ v_alignment=top
 h_alignment=left
 ```
 
+For upgrades, update your source checkout (`git pull --ff-only`) and run `make && sudo make upgrade`. On Linux the default upgrade replaces the installed binary under `/usr/bin` and migrates verified older feh3D installs from `/usr/local/bin`. Your home-directory config is preserved. For macOS, use `sudo make upgrade PREFIX=/usr/local`. The upgrade target does not fetch new sources or delete unrecognized applications.
+
 To run it after installing, use either `feh3D` or `feh3d`. The install prefix defaults to `/usr` on Linux (`/usr/bin`); macOS users should choose `PREFIX=/usr/local` because `/usr/bin` is system-protected.
 
 ## Fields
@@ -143,6 +145,30 @@ box_style#heading=double
 `text_color=<color>` applies to all standalone text. `text_color#id=<color>` wins for the matching named entry. Supported colors match `label_color`: `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, or a validated ANSI SGR sequence such as `38;5;123`. Invalid colors are rejected without replacing a valid earlier setting. Text color changes only the text, not its box borders, other labels, or values.
 
 **Compatibility convention:** Define an entry's ID once with `text#id=...` and reuse that exact ID with `text_color#id`, `box#id`, `box_style#id`, `box_thickness#id` and `box_edges#id`. Existing label color IDs are independent, but use the same selection precedence: explicit ID overrides are more specific than label-name overrides. This convention should be followed by future compatible customization features.
+
+## Multiple ID aliases
+
+Use comma-separated IDs to give one field or layout element multiple names. **All ID-aware customization commands accept any alias**:
+
+```ini
+os#system,primary
+text#heading,banner=SYSTEM OVERVIEW
+custom_Status#status,health=Online
+---#hardware,components
+cpu#processor,compute
+gpu
+
+label_color#primary=red
+text_color#banner=cyan
+custom_colon#health=0
+box#heading=1
+box_style#banner=double
+box_group#components=1
+box_style_group#hardware=dashed
+group_separator#hardware=═
+```
+
+Each token is matched exactly, so `heading` does not accidentally match `heading-extra`. An entry can still have just one ID. The ID list is limited to 63 bytes per entry; when several aliases select the same setting, the last matching override wins. Labels, groups, and text use the same ID matching rules for colors, borders, styles, and other compatible options.
 
 ## ID-based settings
 
