@@ -122,6 +122,28 @@ box_spacing=1
 
 `text#id=content` attaches an optional ID to the line. This makes it usable with `box#id`, `box_style#id`, `box_thickness#id`, and `box_edges#id`. The line still renders only its content, not the ID. Without an ID, `text=content` displays normally. Up to **16** text entries are allowed; they follow the order they appear in the config. UTF-8 is supported and potentially unsafe terminal control sequences are sanitized. Text is static, not evaluated as a shell command, and is not a dynamic system-info field.
 
+### Text color and reusable IDs
+
+By default, standalone text uses the terminal's normal text color. You can set a default or override it for a named line:
+
+```ini
+text#heading=SYSTEM OVERVIEW
+text#notice=This is important
+text=No ID required here
+
+text_color=white
+text_color#heading=cyan
+text_color#notice=38;5;203
+
+# Reuse the same heading ID for a styled border
+box#heading=1
+box_style#heading=double
+```
+
+`text_color=<color>` applies to all standalone text. `text_color#id=<color>` wins for the matching named entry. Supported colors match `label_color`: `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`, or a validated ANSI SGR sequence such as `38;5;123`. Invalid colors are rejected without replacing a valid earlier setting. Text color changes only the text, not its box borders, other labels, or values.
+
+**Compatibility convention:** Define an entry's ID once with `text#id=...` and reuse that exact ID with `text_color#id`, `box#id`, `box_style#id`, `box_thickness#id` and `box_edges#id`. Existing label color IDs are independent, but use the same selection precedence: explicit ID overrides are more specific than label-name overrides. This convention should be followed by future compatible customization features.
+
 ## ID-based settings
 
 **Availability:** The ID syntax is supported on `main`. It was selectively ported from `feat/persistent-shell`; the actual persistent-shell feature remains experimental.
