@@ -742,34 +742,34 @@ class FetchTests(unittest.TestCase):
             home = Path(directory)
             conf = home / ".config" / "feh3D"
             conf.mkdir(parents=True)
-            (conf / "logo.txt").write_text("@@@\\n", encoding="utf-8")
+            (conf / "logo.txt").write_text("@@@\n", encoding="utf-8")
             (conf / "config").write_text(
-                "show_title=0\\n"
-                "os#system,os-main\\n"
-                "text#heading,notice=Hello aliases\\n"
-                "custom_Status#status,health=Online\\n"
-                "---#hardware,components\\n"
-                "cpu#processor,compute\\n"
-                "gpu\\n"
-                "label_color#os-main=red\\n"
-                "label_color#health=green\\n"
-                "text_color#notice=cyan\\n"
-                "custom_colon#status=0\\n"
-                "box#system=1\\n"
-                "box_style#os-main=double\\n"
-                "box#heading=1\\n"
-                "box_style#notice=dotted\\n"
-                "box_group#components=1\\n"
-                "box_style_group#hardware=double\\n"
-                "group_separator#components=═\\n",
+                "show_title=0\n"
+                "os#system,os-main\n"
+                "text#heading,notice=Hello aliases\n"
+                "custom_Status#status,health=Online\n"
+                "---#hardware,components\n"
+                "cpu#processor,compute\n"
+                "gpu\n"
+                "label_color#os-main=red\n"
+                "label_color#health=green\n"
+                "text_color#notice=cyan\n"
+                "custom_colon#status=0\n"
+                "box#system=1\n"
+                "box_style#os-main=double\n"
+                "box#heading=1\n"
+                "box_style#notice=dotted\n"
+                "box_group#components=1\n"
+                "box_style_group#hardware=double\n"
+                "group_separator#components=═\n",
                 encoding="utf-8"
             )
             result = self.run_fetch(["--frames", "1"], home)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn(b"\\x1b[1;31mOS", result.stdout)
-            self.assertIn(b"\\x1b[1;32mStatus", result.stdout)
-            self.assertIn(b"\\x1b[1;36mHello aliases", result.stdout)
-            output = re.sub(rb"\\x1b\\[[0-9;?]*[A-Za-z]", b"", result.stdout).decode("utf-8", "replace")
+            self.assertIn(b"\x1b[1;31mOS", result.stdout)
+            self.assertIn(b"\x1b[1;32mStatus", result.stdout)
+            self.assertIn(b"\x1b[1;36mHello aliases", result.stdout)
+            output = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", result.stdout).decode("utf-8", "replace")
             self.assertIn("Status Online", output)
             self.assertIn("╔", output)
             self.assertIn("┄", output)
@@ -782,19 +782,19 @@ class FetchTests(unittest.TestCase):
             home = Path(directory)
             conf = home / ".config" / "feh3D"
             conf.mkdir(parents=True)
-            (conf / "logo.txt").write_text("@@@\\n", encoding="utf-8")
+            (conf / "logo.txt").write_text("@@@\n", encoding="utf-8")
             (conf / "config").write_text(
-                "show_title=0\\n"
-                "text#banner,header=Hello world\\n"
-                "text_color=green\\n"
-                "text_color#head=red\\n"
-                "box#head=1\\n",
+                "show_title=0\n"
+                "text#banner,header=Hello world\n"
+                "text_color=green\n"
+                "text_color#head=red\n"
+                "box#head=1\n",
                 encoding="utf-8"
             )
             result = self.run_fetch(["--frames", "1"], home)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn(b"\\x1b[1;32mHello world", result.stdout)
-            self.assertNotIn(b"\\x1b[1;31mHello world", result.stdout)
+            self.assertIn(b"\x1b[1;32mHello world", result.stdout)
+            self.assertNotIn(b"\x1b[1;31mHello world", result.stdout)
             self.assertNotIn("╔", result.stdout.decode("utf-8", "replace"))
 
 
