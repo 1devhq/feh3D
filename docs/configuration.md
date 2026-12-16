@@ -99,6 +99,39 @@ These render like built-in fields (`Pronouns: he/him`) with the configured label
 Text preserves UTF-8 and ANSI SGR colors, but discards malformed UTF-8 and
 terminal control characters such as clipboard-setting escapes.
 
+## Experimental ID-based settings
+
+**Availability:** The following syntax exists on the [`feat/persistent-shell` branch](https://github.com/1devhq/feh3D/tree/feat/persistent-shell), **not on `main`**. The current default binary does not support IDs or per-field/per-group overrides yet. This is a reference for users of that experimental branch.
+
+IDs let you target a particular field or separator without relying on its visible label.
+
+```ini
+os#primary-os
+cpu#main-cpu
+---#hardware
+gpu#main-gpu
+custom_Project#project-name=feh3D
+custom_Status#status=Running
+---#extras
+custom_Website=github.com/1devhq/feh3D
+
+# Global defaults
+group_separator=─
+custom_colon=1
+
+# Per-ID and per-label overrides
+group_separator#hardware=═
+group_separator#extras=·
+custom_colon#project-name=0
+custom_colon_Status=0
+```
+
+In this syntax, `os#primary-os` assigns the ID `primary-os` to the built-in OS field. `---#hardware` creates a named group break. Its character can be changed independently by `group_separator#hardware=═`. A blank `group_separator#id=` disables the drawn line for that particular break.
+
+`custom_Project#project-name=feh3D` gives the custom field **Project** an ID of `project-name`. `custom_colon#project-name=0` disables the colon using that ID; `custom_colon_Project=0` would target the field by its visible label instead. Per-field overrides take precedence over the global `custom_colon` setting; when both a matching label and matching ID override exist, the ID override is applied last.
+
+**Important:** Do not copy this ID syntax into a `main` installation yet. The ordinary config example above intentionally uses only settings supported on `main`. This section documents the experimental implementation without merging its persistent-shell feature.
+
 ## Appearance
 
 ```
