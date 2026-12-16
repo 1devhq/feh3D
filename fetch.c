@@ -104,7 +104,7 @@ static int parse_number(const char *option, const char *text, float min,
   float value = strtof(text, &end);
   if (end == text || *end || errno == ERANGE || !isfinite(value) ||
       value < min || value > max) {
-    fprintf(stderr, "fetch: %s requires a finite number from %g to %g (got '%s')\n",
+    fprintf(stderr, "feh3D: %s requires a finite number from %g to %g (got '%s')\n",
             option, min, max, text);
     return 0;
   }
@@ -118,7 +118,7 @@ static int parse_integer(const char *option, const char *text, int min,
   errno = 0;
   long value = strtol(text, &end, 10);
   if (end == text || *end || errno == ERANGE || value < min || value > max) {
-    fprintf(stderr, "fetch: %s requires an integer from %d to %d (got '%s')\n",
+    fprintf(stderr, "feh3D: %s requires an integer from %d to %d (got '%s')\n",
             option, min, max, text);
     return 0;
   }
@@ -607,8 +607,12 @@ static int load_logo_file(void) {
   const char *home = getenv("HOME");
   if (!home)
     return 0;
-  snprintf(path, sizeof(path), "%s/.config/fetch/logo.txt", home);
+  snprintf(path, sizeof(path), "%s/.config/feh3D/logo.txt", home);
   FILE *fp = fopen(path, "r");
+  if (!fp) {
+    snprintf(path, sizeof(path), "%s/.config/fetch/logo.txt", home);
+    fp = fopen(path, "r");
+  }
   if (!fp)
     return 0;
 
@@ -948,6 +952,7 @@ static int POINT_COUNT = 0;
 #define MAX_FETCH_LINES 32
 #define MAX_LINE_LEN 512
 static char fetch_lines[MAX_FETCH_LINES][MAX_LINE_LEN];
+static unsigned char group_lines[MAX_FETCH_LINES];
 static int fetch_line_count = 0;
 
 // --- Config ---
@@ -1002,6 +1007,12 @@ static int config_spin_x = -1;    // -1 = use flag/default
 static int config_spin_y = -1;
 static int config_spin_z = -1;
 static int config_box = 0;        // 0 = off (default), 1 = on
+static int config_box_thickness = 0;
+static int config_box_edges = 0;
+static int config_box_style = 0;
+static int config_custom_colon = 1;
+static char config_title[256] = "";
+static char config_group_separator[8] = "";
 static int config_show_title = 1;
 static char config_shading[128] = "";
 static char config_shading_mode[16] = "";
@@ -1080,7 +1091,7 @@ static void set_config_color(const char *key, const char *value, char *out,
     if ((*p < '0' || *p > '9') && *p != ';')
       valid = 0;
   if (!valid) {
-    fprintf(stderr, "fetch: ignoring invalid %s\n", key);
+    fprintf(stderr, "feh3D: ignoring invalid %s\n", key);
     return;
   }
   snprintf(out, size, escape ? "\033[1;%sm" : "%s", code);
@@ -1091,8 +1102,12 @@ static void load_config(void) {
   if (!home)
     return;
   char path[512];
-  snprintf(path, sizeof(path), "%s/.config/fetch/config", home);
+  snprintf(path, sizeof(path), "%s/.config/feh3D/config", home);
   FILE *fp = fopen(path, "r");
+  if (!fp) {
+    snprintf(path, sizeof(path), "%s/.config/fetch/config", home);
+    fp = fopen(path, "r");
+  }
   if (!fp)
     return;
 
@@ -1154,6 +1169,64 @@ static void load_config(void) {
       strip_inline_hint(val);
       config_show_title = (strcmp(val, "1") == 0 || strcasecmp(val, "y") == 0 ||
                            strcasecmp(val, "yes") == 0 || strcasecmp(val, "true") == 0);
+      continue;
+    }
+    if (strncmp(line, "title=", 6) == 0) {
+      snprintf(config_title, sizeof(config_title), "%s", line + 6);
+      continue;
+    }
+    if (strncmp(line, "group_separator=", 16) == 0) {
+      char *val = line + 16;
+      int len = printable_utf8_len(val);
+      if (!*val)
+        config_group_separator[0] = '\0';
+      else if (len > 0 && len == (int)strlen(val) &&
+               len < (int)sizeof(config_group_separator))
+        snprintf(config_group_separator, sizeof(config_group_separator), "%s", val);
+      else
+        fprintf(stderr, "feh3D: group_separator needs a single printable character\n");
+      continue;
+    }
+    if (strncmp(line, "custom_colon=", 13) == 0) {
+      char *val = line + 13;
+      strip_inline_hint(val);
+      if (strcmp(val, "0") == 0 || strcasecmp(val, "no") == 0 ||
+          strcasecmp(val, "false") == 0)
+        config_custom_colon = 0;
+      else if (strcmp(val, "1") == 0 || strcasecmp(val, "yes") == 0 ||
+               strcasecmp(val, "true") == 0)
+        config_custom_colon = 1;
+      continue;
+    }
+    if (strncmp(line, "box_thickness=", 14) == 0) {
+      char *val = line + 14;
+      strip_inline_hint(val);
+      if (strcmp(val, "thin") == 0)
+        config_box_thickness = 0;
+      else if (strcmp(val, "thick") == 0)
+        config_box_thickness = 1;
+      continue;
+    }
+    if (strncmp(line, "box_edges=", 10) == 0) {
+      char *val = line + 10;
+      strip_inline_hint(val);
+      if (strcmp(val, "rounded") == 0)
+        config_box_edges = 0;
+      else if (strcmp(val, "sharp") == 0)
+        config_box_edges = 1;
+      continue;
+    }
+    if (strncmp(line, "box_style=", 10) == 0) {
+      char *val = line + 10;
+      strip_inline_hint(val);
+      if (strcmp(val, "solid") == 0)
+        config_box_style = 0;
+      else if (strcmp(val, "double") == 0)
+        config_box_style = 1;
+      else if (strcmp(val, "dashed") == 0)
+        config_box_style = 2;
+      else if (strcmp(val, "dotted") == 0)
+        config_box_style = 3;
       continue;
     }
     if (strncmp(line, "box=", 4) == 0) {
@@ -4189,7 +4262,7 @@ int main(int argc, char **argv) {
   for (int i = 1; i < argc; i++) {
     if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
       printf(
-          "Usage: fetch [options]\n\n"
+          "Usage: feh3D [options]\n\n"
           "Options:\n"
           "  -l, --logo <name>         Use a logo from fastfetch by name\n"
           "                            Any logo fastfetch supports works, "
@@ -4227,7 +4300,7 @@ int main(int argc, char **argv) {
           "  -h, --help                Show this help\n\n"
           "Press any key or Ctrl-C to exit. Drag the logo to rotate it.\n"
           "CLI flags override config settings.\n\n"
-          "Config: ~/.config/fetch/config\n"
+          "Config: ~/.config/feh3D/config\n"
           "  List field names to show (in order), one per line.\n"
           "  Comment out or remove fields to hide them.\n"
           "  Available fields:\n"
@@ -4263,18 +4336,24 @@ int main(int argc, char **argv) {
           "    height=<n>               Render height in rows\n"
           "    v_alignment=<position>   top (default), center, or bottom\n"
           "    h_alignment=<position>   left (default), center, or right\n"
-          "    box=<0/1>                Draw a border box around the info block\n\n"
-          "Logo: ~/.config/fetch/logo.txt\n"
+          "    box=<0/1>                Draw a border box around the info block\n"
+          "    box_thickness=thin|thick  Border weight\n"
+          "    box_edges=rounded|sharp  Corner shape\n"
+          "    box_style=solid|double|dashed|dotted\n"
+          "    title=<text>             Replace user@host title\n"
+          "    group_separator=<char>   Separator between field groups\n"
+          "    custom_colon=<0/1>       Colon on custom labels\n\n"
+          "Logo: ~/.config/feh3D/logo.txt\n"
           "  Custom ASCII/Unicode logo. Add '# distro: <name>' as the\n"
           "  first line to set the color scheme.\n");
       return 0;
     } else if (strcmp(argv[i], "--version") == 0 || strcmp(argv[i], "-V") == 0) {
-      printf("fetch %s \"%s\" (%s, %s)\n", FETCH_VERSION, FETCH_CODENAME,
+      printf("feh3D %s \"%s\" (%s, %s)\n", FETCH_VERSION, FETCH_CODENAME,
              FETCH_ARCH, FETCH_OS);
       return 0;
     } else if (strcmp(argv[i], "--logo") == 0 || strcmp(argv[i], "-l") == 0) {
       if (i + 1 >= argc) {
-        fprintf(stderr, "fetch: option '%s' requires an argument\n", argv[i]);
+        fprintf(stderr, "feh3D: option '%s' requires an argument\n", argv[i]);
         return 1;
       }
       logo_name = argv[++i];
@@ -4295,7 +4374,7 @@ int main(int argc, char **argv) {
       rotate_z = 1;
     } else if (strcmp(argv[i], "--speed") == 0 || strcmp(argv[i], "-s") == 0) {
       if (i + 1 >= argc) {
-        fprintf(stderr, "fetch: option '%s' requires an argument\n", argv[i]);
+        fprintf(stderr, "feh3D: option '%s' requires an argument\n", argv[i]);
         return 1;
       }
       const char *option = argv[i];
@@ -4310,7 +4389,7 @@ int main(int argc, char **argv) {
       benchmark = 1;
     } else if (strcmp(argv[i], "--duration") == 0) {
       if (i + 1 >= argc) {
-        fprintf(stderr, "fetch: option '%s' requires an argument\n", argv[i]);
+        fprintf(stderr, "feh3D: option '%s' requires an argument\n", argv[i]);
         return 1;
       }
       const char *option = argv[i];
@@ -4318,7 +4397,7 @@ int main(int argc, char **argv) {
         return 1;
     } else if (strcmp(argv[i], "--frames") == 0) {
       if (i + 1 >= argc) {
-        fprintf(stderr, "fetch: option '%s' requires an argument\n", argv[i]);
+        fprintf(stderr, "feh3D: option '%s' requires an argument\n", argv[i]);
         return 1;
       }
       const char *option = argv[i];
@@ -4327,19 +4406,19 @@ int main(int argc, char **argv) {
       frames_set = 1;
     } else if (strcmp(argv[i], "--shading-chars") == 0) {
       if (i + 1 >= argc) {
-        fprintf(stderr, "fetch: option '%s' requires an argument\n", argv[i]);
+        fprintf(stderr, "feh3D: option '%s' requires an argument\n", argv[i]);
         return 1;
       }
       shading = argv[++i];
     } else if (strcmp(argv[i], "--shading-mode") == 0) {
       if (i + 1 >= argc) {
-        fprintf(stderr, "fetch: option '%s' requires an argument\n", argv[i]);
+        fprintf(stderr, "feh3D: option '%s' requires an argument\n", argv[i]);
         return 1;
       }
       shading_mode = argv[++i];
     } else if (strcmp(argv[i], "--height") == 0) {
       if (i + 1 >= argc) {
-        fprintf(stderr, "fetch: option '%s' requires an argument\n", argv[i]);
+        fprintf(stderr, "feh3D: option '%s' requires an argument\n", argv[i]);
         return 1;
       }
       const char *option = argv[i];
@@ -4348,7 +4427,7 @@ int main(int argc, char **argv) {
       height_set = 1;
     } else if (strcmp(argv[i], "--size") == 0) {
       if (i + 1 >= argc) {
-        fprintf(stderr, "fetch: option '%s' requires an argument\n", argv[i]);
+        fprintf(stderr, "feh3D: option '%s' requires an argument\n", argv[i]);
         return 1;
       }
       const char *option = argv[i];
@@ -4357,7 +4436,7 @@ int main(int argc, char **argv) {
       size_set = 1;
     } else if (strcmp(argv[i], "--depth") == 0) {
       if (i + 1 >= argc) {
-        fprintf(stderr, "fetch: option '%s' requires an argument\n", argv[i]);
+        fprintf(stderr, "feh3D: option '%s' requires an argument\n", argv[i]);
         return 1;
       }
       const char *option = argv[i];
@@ -4368,14 +4447,14 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[i], "--box") == 0) {
       box_flag = 1;
     } else {
-      fprintf(stderr, "unknown option: %s\nTry 'fetch --help'\n", argv[i]);
+      fprintf(stderr, "unknown option: %s\nTry 'feh3D --help'\n", argv[i]);
       return 1;
     }
   }
 
   if (benchmark) {
     if (frames_set && max_frames == 0 && duration == 0) {
-      fprintf(stderr, "fetch: --benchmark requires a positive frame count\n");
+      fprintf(stderr, "feh3D: --benchmark requires a positive frame count\n");
       return 1;
     }
     if (!frames_set && duration == 0) max_frames = 1000;
@@ -4402,7 +4481,7 @@ int main(int argc, char **argv) {
   if (!shading_mode && config_shading_mode[0])
     shading_mode = config_shading_mode;
   if (!select_shading(shading_mode, shading)) {
-    fprintf(stderr, "unknown shading mode: %s\nTry 'fetch --help'\n",
+    fprintf(stderr, "unknown shading mode: %s\nTry 'feh3D --help'\n",
             shading_mode);
     return 1;
   }
@@ -4452,7 +4531,7 @@ int main(int argc, char **argv) {
       load_default_logo();
       if (distro[0] && strcasecmp(distro, "gentoo") != 0)
         fprintf(stderr,
-                "fetch: couldn't load %s logo (is fastfetch installed?). "
+                "feh3D: couldn't load %s logo (is fastfetch installed?). "
                 "using built-in gentoo logo.\n",
                 distro);
     }
@@ -4505,10 +4584,13 @@ int main(int argc, char **argv) {
     for (int i = 0; i < field_count; i++) {
       int id = field_order[i];
       if (id == F_SEPARATOR) {
-        add_line("");
+        if (fetch_line_count < MAX_FETCH_LINES) {
+          group_lines[fetch_line_count] = 1;
+          add_line("");
+        }
       } else if (id >= F_CUSTOM_BASE && id < F_CUSTOM_BASE + MAX_CUSTOM) {
         int ci = id - F_CUSTOM_BASE;
-        add_info(custom_label[ci], "%s", custom_value[ci]);
+        add_custom_info(custom_label[ci], custom_value[ci]);
       } else if (id == F_COLORS) {
         add_line("");
         add_line("\033[40m   \033[41m   \033[42m   \033[43m   "
@@ -4522,6 +4604,7 @@ int main(int argc, char **argv) {
     }
     current_field = -1;
   }
+  apply_group_separators();
   if (config_box)
     box_wrap_lines();
   apply_layout(show_info);
@@ -4595,7 +4678,7 @@ int main(int argc, char **argv) {
   size_t last_frame_size = 0;
   if ((benchmark || duration > 0) &&
       clock_gettime(CLOCK_MONOTONIC, &benchmark_start) != 0) {
-    perror("fetch: render clock");
+    perror("feh3D: render clock");
     return 1;
   }
 
@@ -4604,7 +4687,7 @@ int main(int argc, char **argv) {
     if (duration > 0) {
       struct timespec now;
       if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
-        perror("fetch: render clock");
+        perror("feh3D: render clock");
         return 1;
       }
       double elapsed = (double)(now.tv_sec - benchmark_start.tv_sec) +
@@ -4840,7 +4923,7 @@ int main(int argc, char **argv) {
     }
     if (!out_buf) {
       if (!benchmark) printf("\033[?25h");
-      fprintf(stderr, "fetch: couldn't allocate frame buffer\n");
+      fprintf(stderr, "feh3D: couldn't allocate frame buffer\n");
       return 1;
     }
     char *p = out_buf;
@@ -4955,7 +5038,7 @@ int main(int argc, char **argv) {
       if (duration > 0) {
         struct timespec now;
         if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
-          perror("fetch: render clock");
+          perror("feh3D: render clock");
           return 1;
         }
         double remaining = duration - ((double)(now.tv_sec - benchmark_start.tv_sec) +
@@ -4969,7 +5052,7 @@ int main(int argc, char **argv) {
 
   if (benchmark) {
     if (clock_gettime(CLOCK_MONOTONIC, &benchmark_end) != 0) {
-      perror("fetch: benchmark clock");
+      perror("feh3D: benchmark clock");
       return 1;
     }
     double elapsed = (double)(benchmark_end.tv_sec - benchmark_start.tv_sec) +
