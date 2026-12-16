@@ -1,4 +1,6 @@
 import os
+import base64
+import zlib
 import fcntl
 import json
 import platform
@@ -796,6 +798,73 @@ class FetchTests(unittest.TestCase):
             self.assertIn(b"\x1b[1;32mHello world", result.stdout)
             self.assertNotIn(b"\x1b[1;31mHello world", result.stdout)
             self.assertNotIn("╔", result.stdout.decode("utf-8", "replace"))
+
+
+    def test_png_graphics_modes_and_cpu_renderer(self):
+        def check_png(payload):
+            self.assertTrue(payload.startswith(b"\x89PNG\r\n\x1a\n"))
+            w, h = struct.unpack(">II", payload[16:24])
+            self.assertGreater(w, 0)
+            self.assertGreater(h, 0)
+            self.assertLessEqual(w, 2048)
+            self.assertLessEqual(h, 2048)
+            self.assertEqual(payload[25], 6)  # PNG RGBA
+            chunks = []
+            at = 8
+            while at + 12 <= len(payload):
+                size = struct.unpack(">I", payload[at:at+4])[0]
+                kind = payload[at+4:at+8]
+                data = payload[at+8:at+8+size]
+                self.assertEqual(len(data), size)
+                crc = struct.unpack(">I", payload[at+8+size:at+12+size])[0]
+                self.assertEqual(zlib.crc32(kind+data) & 0xffffffff, crc)
+                if kind == b"IDAT":
+                    chunks.append(data)
+                at += 12 + size
+                if kind == b"IEND":
+                    break
+            uncompressed = zlib.decompress(b"".join(chunks))
+            self.assertEqual(len(uncompressed), h*(1+w*4))
+            self.assertTrue(any(
+                uncompressed[y*(1+w*4)+1+4*x+3]
+                for y in range(h) for x in range(w)))
+            return w, h
+
+        for mode in ("kitty", "iterm2"):
+            with self.subTest(mode=mode):
+                result = self.run_fetch(
+                    ["--graphics", mode, "--renderer", "cpu",
+                     "--frames", "1", "--no-info"])
+                self.assertEqual(result.returncode, 0, result.stderr)
+                if mode == "iterm2":
+                    match = re.search(
+                        rb"\x1b]1337;File=[^\x07:]+:([A-Za-z0-9+/=]+)\x07",
+                        result.stdout)
+                    self.assertIsNotNone(match)
+                    data = base64.b64decode(match.group(1), validate=True)
+                else:
+                    parts = re.findall(
+                        rb"\x1b_G([^;]*);([A-Za-z0-9+/=]+)\x1b\\",
+                        result.stdout)
+                    self.assertTrue(parts)
+                    self.assertIn(b"a=T", parts[0][0])
+                    self.assertIn(b"f=100", parts[0][0])
+                    self.assertIn(b"m=0", parts[-1][0])
+                    data = base64.b64decode(
+                        b"".join(p[1] for p in parts), validate=True)
+                check_png(data)
+
+        auto = self.run_fetch(
+            ["--graphics", "auto", "--frames", "1", "--no-info"],
+            env_overrides={"TERM_PROGRAM": "iTerm.app", "KITTY_WINDOW_ID": "99"})
+        self.assertEqual(auto.returncode, 0, auto.stderr)
+        self.assertNotIn(b"\x1b]1337;File=", auto.stdout)
+        self.assertNotIn(b"\x1b_G", auto.stdout)
+
+        for backend in ("gpu", "hybrid"):
+            result = self.run_fetch(["--renderer", backend, "--frames", "1"])
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"not implemented", result.stderr)
 
 
 if __name__ == "__main__":
