@@ -606,5 +606,45 @@ class FetchTests(unittest.TestCase):
             self.assertNotIn(b"31mBAD", invalid.stdout)
 
 
+    def test_scoped_boxes_styles_and_blank_line_spacing(self):
+        with tempfile.TemporaryDirectory(prefix="feh3d-box-test-") as directory:
+            home = Path(directory)
+            config_dir = home / ".config" / "feh3D"
+            config_dir.mkdir(parents=True)
+            (config_dir / "logo.txt").write_text("@@@\n", encoding="utf-8")
+            (config_dir / "config").write_text(
+                "show_title=0\n"
+                "os#primary\n"
+                "custom_Status#state=Ready\n"
+                "custom_Next#next=Fine\n"
+                "---#hardware\n"
+                "cpu\n"
+                "gpu\n"
+                "box#primary=1\n"
+                "box_style#primary=double\n"
+                "box_Status=1\n"
+                "box_style_Status=solid\n"
+                "box_style#state=dotted\n"
+                "box#next=1\n"
+                "box_style#next=dashed\n"
+                "box_group#hardware=1\n"
+                "box_style_group#hardware=double\n"
+                "box_spacing=2\n",
+                encoding="utf-8"
+            )
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            visible = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", result.stdout)
+            decoded = visible.decode("utf-8", "replace")
+            self.assertIn("╔", decoded)   # double field/group boxes
+            self.assertIn("┄", decoded)   # dotted per-ID style overrides the label
+            self.assertIn("╌", decoded)   # dashed per-ID field box
+            self.assertIn("Status: Ready", decoded)
+            self.assertIn("Next: Fine", decoded)
+            self.assertIn("\n\n\n", decoded)  # two user-requested empty rows
+            self.assertIn("CPU:", decoded)
+            self.assertIn("GPU:", decoded)
+
+
 if __name__ == "__main__":
     unittest.main()
