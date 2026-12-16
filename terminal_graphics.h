@@ -112,7 +112,7 @@ static int graphics_emit_png(int mode,const unsigned char *png,size_t pnglen,
   printf("\033[%d;%dH",top+1,left+1);
   if(mode==GRAPHICS_ITERM2) {
     printf("\033]1337;File=inline=1;size=%zu;width=%d;height=%d;"
-           "preserveAspectRatio=0;doNotMoveCursor=1:",
+           "preserveAspectRatio=1;doNotMoveCursor=1:",
            pnglen,columns,rows);
     fwrite(b64,1,encoded_len,stdout);
     putchar('\a');
