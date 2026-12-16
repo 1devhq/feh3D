@@ -166,7 +166,7 @@ static void image_triangle(struct image_canvas *canvas,
     size_t idx=(size_t)y*canvas->w+x;
     if(depth<canvas->depth[idx])continue;
     unsigned char rgba[4];
-    if(side) memcpy(rgba,side_rgba,4);
+    if(side==1) memcpy(rgba,side_rgba,4);
     else {
       float inv=1.0f/depth;
       float u=(w0*a.u*a.z+w1*b.u*b.z+w2*c.u*c.z)*inv;
@@ -175,6 +175,14 @@ static void image_triangle(struct image_canvas *canvas,
       if(tx<0)tx=0;if(tx>=canvas->logo->w)tx=canvas->logo->w-1;
       if(ty<0)ty=0;if(ty>=canvas->logo->h)ty=canvas->logo->h-1;
       memcpy(rgba,canvas->logo->rgba+((size_t)ty*canvas->logo->w+tx)*4,4);
+      /* Textured edge walls pick the actual image edge at every pixel,
+         rather than spreading one green/corner sample across a side. */
+      if(side==2) {
+        rgba[0]=(unsigned char)(rgba[0]*0.55f);
+        rgba[1]=(unsigned char)(rgba[1]*0.55f);
+        rgba[2]=(unsigned char)(rgba[2]*0.55f);
+        rgba[3]=255;
+      }
     }
     if(rgba[3]<16)continue;
     canvas->depth[idx]=depth;
@@ -192,12 +200,17 @@ static void image_quad(struct image_canvas *c,
 static void image_side(struct image_canvas *canvas,
     float x0,float y0,float x1,float y1,float thick,
     float a,float b,float c,const unsigned char base[4]) {
-  unsigned char shade[4]={base[0]/2,base[1]/2,base[2]/2,255};
-  struct image_vertex p=image_project(x0,y0, thick/2,0,0,a,b,c,canvas->w,canvas->h);
-  struct image_vertex q=image_project(x1,y1, thick/2,0,0,a,b,c,canvas->w,canvas->h);
-  struct image_vertex r=image_project(x1,y1,-thick/2,0,0,a,b,c,canvas->w,canvas->h);
-  struct image_vertex s=image_project(x0,y0,-thick/2,0,0,a,b,c,canvas->w,canvas->h);
-  image_quad(canvas,p,q,r,s,1,shade);
+  /* Map both wall endpoints to the corresponding edge pixels.
+     z moves through thickness while u,v follow the logo's actual edge. */
+  float aspect=(float)canvas->logo->w/(float)canvas->logo->h;
+  float hw=aspect>1.f?1.f:aspect,hh=aspect>1.f?1.f/aspect:1.f;
+  float u0=(x0+hw)/(2.f*hw),u1=(x1+hw)/(2.f*hw);
+  float v0=(hh-y0)/(2.f*hh),v1=(hh-y1)/(2.f*hh);
+  struct image_vertex p=image_project(x0,y0, thick/2,u0,v0,a,b,c,canvas->w,canvas->h);
+  struct image_vertex q=image_project(x1,y1, thick/2,u1,v1,a,b,c,canvas->w,canvas->h);
+  struct image_vertex r=image_project(x1,y1,-thick/2,u1,v1,a,b,c,canvas->w,canvas->h);
+  struct image_vertex s=image_project(x0,y0,-thick/2,u0,v0,a,b,c,canvas->w,canvas->h);
+  image_quad(canvas,p,q,r,s,2,base);
 }
 static unsigned char *image_logo_frame(const struct image_logo *logo,
     int shape,float thickness,float a,float b,float c,int w,int h) {
@@ -225,9 +238,7 @@ static unsigned char *image_logo_frame(const struct image_logo *logo,
     for(int i=0;i<4;i++) {
       int j=(i+1)%4;
       int tx=(int)(us[i]*(logo->w-1)),ty=(int)(vs[i]*(logo->h-1));
-      const unsigned char *color=logo->rgba+((size_t)ty*logo->w+tx)*4;
-      unsigned char opaque[4]={color[0],color[1],color[2],255};
-      image_side(&canvas,xs[i],ys[i],xs[j],ys[j],thickness,a,b,c,opaque);
+      image_side(&canvas,xs[i],ys[i],xs[j],ys[j],thickness,a,b,c,black);
     }
   } else {
     /* Scan visible-alpha contour; side walls are present at every opaque ->
