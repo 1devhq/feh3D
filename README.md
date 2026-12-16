@@ -301,6 +301,28 @@ group_separator#hardware=═
 - `custom_Label#id=value` gives a custom field an ID.
 - `custom_colon#id=0|1` toggles the colon on a custom field by ID, while `custom_colon_Label=0|1` targets its visible label.
 
+### Standalone custom text
+
+Use `text=...` for a literal line of text with **no label, colon, or automatic value**. Unlike `custom_Label=value`, everything after the first `=` is rendered as the content:
+
+```ini
+text=Welcome to feh3D!
+text#banner=SYSTEM OVERVIEW
+---#hardware
+cpu
+memory
+text#footer=Rendered using feh3D
+
+# Named text supports the same ID-based box controls
+box#banner=1
+box_style#banner=double
+box#footer=1
+box_style#footer=dotted
+box_spacing=1
+```
+
+Standalone text stays in the same field order as the other config entries, supports UTF-8, and is sanitized to remove unsafe terminal control sequences. Up to 16 standalone text entries are supported. `text#id=...` assigns an optional ID for per-entry boxing; plain `text=...` requires no ID.
+
 ### Per-label colors
 
 Set a default color or override a specific label or ID. ID-based settings take precedence over label-name settings:
