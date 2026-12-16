@@ -323,6 +323,21 @@ box_spacing=1
 
 Standalone text stays in the same field order as the other config entries, supports UTF-8, and is sanitized to remove unsafe terminal control sequences. Up to 16 standalone text entries are supported. `text#id=...` assigns an optional ID for per-entry boxing; plain `text=...` requires no ID.
 
+**Text colors:** `text_color=<color>` sets the default color for standalone text, while `text_color#id=<color>` overrides an individual text entry. Text stays unlabeled, and the *same ID* can be used with boxing and other compatible customization features:
+
+```ini
+text=Ordinary announcement
+text#notice=Important announcement
+text#footer=Made with feh3D
+text_color=cyan
+text_color#notice=red
+text_color#footer=38;5;123
+box#notice=1
+box_style#notice=double
+```
+
+Leave `text_color` unset for the original terminal-colored text behavior. IDs are reusable: text color, boxing, styles, and future compatible settings should target the same `#id`. Colors accept the same validated names and numeric ANSI SGR codes as label colors.
+
 ### Per-label colors
 
 Set a default color or override a specific label or ID. ID-based settings take precedence over label-name settings:
