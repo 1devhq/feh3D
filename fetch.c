@@ -24,6 +24,7 @@
 #include <errno.h>
 #include "terminal_graphics.h"
 #include "image_logo.h"
+#include "media_input.h"
 
 #ifdef __APPLE__
 #include <sys/sysctl.h>
@@ -1060,6 +1061,9 @@ static char config_graphics_mode[16] = "auto";
 static char config_logo_mode[16] = "ascii";
 static char config_logo_file[512] = "";
 static float config_logo_thickness = 0.5f;
+static char config_video_file[512] = "";
+static int config_video_fps = 10;
+static int config_video_shape = IMAGE_SHAPE_SLAB;
 static char config_separator[8] = "-";
 static float config_depth = 1.0f;
 static int depth_user_set = 0;
@@ -1316,6 +1320,7 @@ static int parse_logo_mode(const char *s) {
   if(s && !strcmp(s,"ascii"))return 0;
   if(s && !strcmp(s,"image"))return IMAGE_SHAPE_SLAB;
   if(s && !strcmp(s,"extrude"))return IMAGE_SHAPE_EXTRUDE;
+  if(s && !strcmp(s,"video"))return 3;
   return -1;
 }
 static int parse_graphics_mode(const char *s) {
@@ -1571,6 +1576,25 @@ static void load_config(void) {
     }
     if (strncmp(line, "logo_file=", 10) == 0) {
       snprintf(config_logo_file,sizeof(config_logo_file),"%s",line+10);
+      continue;
+    }
+    if (strncmp(line,"video_file=",11)==0) {
+      snprintf(config_video_file,sizeof(config_video_file),"%s",line+11);
+      continue;
+    }
+    if (strncmp(line,"video_fps=",10)==0) {
+      char *val=line+10;
+      strip_inline_hint(val);
+      parse_integer("video_fps",val,1,15,&config_video_fps);
+      continue;
+    }
+    if (strncmp(line,"video_shape=",12)==0) {
+      char *val=line+12;
+      strip_inline_hint(val);
+      if(!strcmp(val,"image")||!strcmp(val,"slab"))
+        config_video_shape=IMAGE_SHAPE_SLAB;
+      else if(!strcmp(val,"extrude"))config_video_shape=IMAGE_SHAPE_EXTRUDE;
+      else fputs("feh3D: invalid video_shape (use image or extrude)\n",stderr);
       continue;
     }
     if (strncmp(line, "logo_thickness=", 15) == 0 ||
@@ -4918,6 +4942,11 @@ int main(int argc, char **argv) {
   const char *graphics_option = NULL;
   const char *logo_mode_option = NULL;
   const char *logo_file_option = NULL;
+  const char *video_file_option = NULL;
+  int cli_video_fps = 0;
+  int cli_video_shape = 0;
+  struct media_video video = {0};
+  video.pipe_fd=-1;
   float cli_logo_thickness = -1.0f;
   int logo_mode = 0;
   struct image_logo logo_image = {0};
@@ -5003,8 +5032,11 @@ int main(int argc, char **argv) {
           "    show_title=<0/1>         Show user@host and underline (default 1)\n"
           "    shading_mode=<mode>      ascii (default), blocks or sextants\n"
           "    graphics=<mode>          auto, ascii, kitty, iterm2 (image transport)\n"
-          "    logo_mode=<mode>         ascii (default), image, extrude\n"
-          "    logo_file=<path>         8-bit PNG image path\n"
+          "    logo_mode=<mode>         ascii, image, extrude, video (experimental)\n"
+          "    video_file=<path>        Local video (FFmpeg decoder required)\n"
+          "    video_fps=<1..15>        Experimental video frame rate\n"
+          "    video_shape=image|extrude  Shape for video frames\n"
+          "    logo_file=<path>         PNG, JPEG, WebP, SVG, JXL, etc. (decoders)\n"
           "    logo_thickness=<float>   0.01..3 (image slab or extrude)\n"
           "    shading=<str>            Shading ramp characters\n"
           "    light=<dir>              Light direction (top-left, top-right, "
@@ -5102,14 +5134,26 @@ int main(int argc, char **argv) {
       }
       shading = argv[++i];
     } else if (strcmp(argv[i], "--logo-mode") == 0) {
-      if(i+1>=argc) {fputs("feh3D: --logo-mode requires ascii, image, extrude\n",stderr);return 1;}
+      if(i+1>=argc) {fputs("feh3D: --logo-mode requires ascii, image, extrude or video\n",stderr);return 1;}
       logo_mode_option=argv[++i];
       if(parse_logo_mode(logo_mode_option)<0) {
         fprintf(stderr,"feh3D: unknown logo mode: %s\n",logo_mode_option);
         return 1;
       }
+    } else if (strcmp(argv[i], "--video-file") == 0) {
+      if(i+1>=argc){fputs("feh3D: --video-file requires a path\n",stderr);return 1;}
+      video_file_option=argv[++i];
+    } else if (strcmp(argv[i], "--video-fps") == 0) {
+      if(i+1>=argc){fputs("feh3D: --video-fps requires 1..15\n",stderr);return 1;}
+      if(!parse_integer("--video-fps",argv[++i],1,15,&cli_video_fps))return 1;
+    } else if (strcmp(argv[i], "--video-shape") == 0) {
+      if(i+1>=argc){fputs("feh3D: --video-shape requires image or extrude\n",stderr);return 1;}
+      const char *shape=argv[++i];
+      if(!strcmp(shape,"image")||!strcmp(shape,"slab"))cli_video_shape=IMAGE_SHAPE_SLAB;
+      else if(!strcmp(shape,"extrude"))cli_video_shape=IMAGE_SHAPE_EXTRUDE;
+      else {fputs("feh3D: invalid --video-shape\n",stderr);return 1;}
     } else if (strcmp(argv[i], "--logo-file") == 0) {
-      if(i+1>=argc) {fputs("feh3D: --logo-file requires a PNG path\n",stderr);return 1;}
+      if(i+1>=argc) {fputs("feh3D: --logo-file requires an image path\n",stderr);return 1;}
       logo_file_option=argv[++i];
     } else if (strcmp(argv[i], "--logo-thickness") == 0 ||
                strcmp(argv[i], "--image-thickness") == 0) {
@@ -5233,12 +5277,30 @@ int main(int argc, char **argv) {
         image_path=pathbuf;
       }
     }
-    if(image_path[0] && !image_png_file(image_path,&logo_image))return 1;
+    if(logo_mode==3) {
+      const char *vid_path=video_file_option?video_file_option:
+          (config_video_file[0]?config_video_file:image_path);
+      char expanded[1200];
+      if(vid_path[0]=='~'&&vid_path[1]=='/'&&getenv("HOME")) {
+        snprintf(expanded,sizeof(expanded),"%s/%s",getenv("HOME"),vid_path+2);
+        vid_path=expanded;
+      }
+      if(!*vid_path) {
+        fputs("feh3D: video mode needs --video-file or video_file=path\n",stderr);
+        return 1;
+      }
+      if(cli_video_fps)config_video_fps=cli_video_fps;
+      if(cli_video_shape)config_video_shape=cli_video_shape;
+      if(!media_video_start(&video,vid_path,config_video_fps)) {
+        fprintf(stderr,"feh3D: cannot start video decoder for %s\n",vid_path);
+        return 1;
+      }
+    } else if(image_path[0]&&!media_load_image(image_path,&logo_image))return 1;
     if(!logo_image.rgba && !image_path[0]) {
       /* Auto-discovery is best effort: common Linux icon/pixmap locations.
          An explicit --logo-file is reliable on every platform. */
       const char *candidate=getenv("FEH3D_LOGO_FILE");
-      if(candidate && *candidate) image_png_file(candidate,&logo_image);
+      if(candidate && *candidate) media_load_image(candidate,&logo_image);
     }
   }
   if (!speed_set && config_speed_set)
@@ -5296,8 +5358,8 @@ int main(int argc, char **argv) {
   /* Discover a real distro icon PNG when image/extrude was requested but
      no user-supplied image path was given. Do not mistake the ASCII logo for
      a bitmap. System icon locations vary between distributions. */
-  if(logo_mode != 0 && graphics_mode != GRAPHICS_ASCII &&
-     !logo_image.rgba) {
+  if((logo_mode == IMAGE_SHAPE_SLAB || logo_mode == IMAGE_SHAPE_EXTRUDE) &&
+     graphics_mode != GRAPHICS_ASCII && !logo_image.rgba) {
     const char *id=distro[0]?distro:"linux";
     char candidate[640];
     const char *patterns[]={
@@ -5312,7 +5374,7 @@ int main(int argc, char **argv) {
     };
     for(int i=0;patterns[i] && !logo_image.rgba;i++) {
       snprintf(candidate,sizeof(candidate),patterns[i],id);
-      if(access(candidate,R_OK)==0) image_png_file(candidate,&logo_image);
+      if(access(candidate,R_OK)==0) media_load_image(candidate,&logo_image);
     }
     if(!logo_image.rgba) {
       fprintf(stderr,
@@ -5855,8 +5917,15 @@ int main(int argc, char **argv) {
     } else {
       if (write(STDOUT_FILENO, out_buf, p - out_buf) < 0)
         break;
+      if(logo_mode==3 && graphics_mode!=GRAPHICS_ASCII &&
+         !media_video_next(&video,&logo_image)) {
+        fputs("feh3D: video decoding stopped (check FFmpeg and video codec)\n",stderr);
+        break;
+      }
       if(logo_mode!=0 && graphics_mode != GRAPHICS_ASCII &&
-         !image_render_png_frame(&logo_image,logo_mode,config_logo_thickness,
+         !image_render_png_frame(&logo_image,
+                                 logo_mode==3?config_video_shape:logo_mode,
+                                 config_logo_thickness,
                                  A,B,C,graphics_mode,aw,render_height,
                                  top_padding,left_padding)) {
         fputs("feh3D: failed to generate terminal PNG frame\n",stderr);
@@ -5881,6 +5950,7 @@ int main(int argc, char **argv) {
     }
   }
 
+  media_video_stop(&video);
   image_logo_free(&logo_image);
   if (benchmark) {
     if (clock_gettime(CLOCK_MONOTONIC, &benchmark_end) != 0) {
