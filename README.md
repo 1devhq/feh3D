@@ -22,24 +22,40 @@ Press any key to stop. The keypress passes through to the shell, so it
 works as a startup fetch. Ctrl-C works too (but is less cool). Click and
 drag the logo to rotate it by hand, release to fling it spinning.
 
-## Real image rendering in modern terminals
+## Three distinct logo modes
 
-feh3D can now render its rotating 3D logo as **actual PNG image frames** rather than just terminal glyphs. The program still builds its point cloud from its existing ASCII/Unicode logo source; the output is a shaded RGBA raster image. CPU rendering is built in and needs no graphics driver or GPU.
+feh3D now has three separate logo renderers. **ASCII mode** keeps the original ASCII, blocks and sextants shading. **Image mode** maps the *actual PNG* (a distro icon or user-supplied picture) onto the front and back of a rotating rectangular 3D slab, with **uniform adjustable thickness across the entire image**. **Extrude mode** uses the image's alpha silhouette to construct a thicker cut-out shape with side walls along its opaque edges.
 
 ```sh
-make
-./feh3D --graphics auto              # default: auto-detect, fallback to ASCII
-./feh3D --graphics kitty             # Kitty / WezTerm / Ghostty graphic protocol
-./feh3D --graphics iterm2            # iTerm2 inline PNG images (macOS)
-./feh3D --graphics ascii             # traditional terminal-safe text
-./feh3D --graphics kitty --renderer cpu
+# Original terminal character rendering, with the existing shading modes
+feh3d --logo-mode ascii --shading-mode ascii
+feh3d --logo-mode ascii --shading-mode blocks
+feh3d --logo-mode ascii --shading-mode sextants
+
+# Actual image textured onto a rotating rectangular slab
+feh3d --logo-mode image --logo-file ~/Pictures/arch.png \
+  --logo-thickness 0.5 --graphics kitty
+
+# Cut-out alpha silhouette with side walls, NOT a rectangle
+feh3d --logo-mode extrude --logo-file ~/Pictures/arch.png \
+  --logo-thickness 1.2 --graphics iterm2
 ```
 
-Use `graphics=auto`, `graphics=ascii`, `graphics=kitty`, or `graphics=iterm2` in `~/.config/feh3D/config`. The command-line flag takes precedence. Auto mode enables PNG only in an interactive terminal it recognizes (iTerm2, Kitty, WezTerm, Ghostty); unknown terminals, logs, redirects, and noninteractive output keep the existing ASCII renderer.
+The equivalent `~/.config/feh3D/config` settings are:
 
-The rasterizer uses the **existing rotating 3D point cloud, z-buffer and shading**, then encodes and streams standard PNG frames using zlib. The terminal handles compositing the images on screen; that does **not** mean feh3D uses the GPU to calculate its own frames. `--renderer cpu` is currently the implemented backend; `--renderer gpu` and `--renderer hybrid` return an explicit unsupported error rather than silently pretending to accelerate anything. Native Metal/Vulkan/OpenGL GPU rendering is future work.
+```ini
+logo_mode=image
+logo_file=~/Pictures/arch.png
+logo_thickness=0.5
+graphics=auto
+```
 
-Terminal support varies with versions, graphics settings, SSH sessions, and terminal multiplexers. When auto-detection misses a compatible terminal, use an explicit graphics mode; when images do not appear properly, use `--graphics ascii`. [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) and [iTerm2 inline-image specification](https://iterm2.com/documentation-images.html) describe the two transports.
+Thickness is adjustable for **both** `image` and `extrude` (`0.01` to `3.0`; `--image-thickness` is also accepted). In image mode it thickens the rectangular slab without changing its outline; in extrude mode the solid follows the visible alpha shape. Transparent areas remain transparent on the faces. Currently the image decoder accepts **8-bit non-interlaced PNG**; other formats require conversion. Linux searches common installed distro PNG icon paths if `logo_file` is omitted, but distro icon discovery is best-effort, and supplying an image file is the reliable option on both macOS and Linux.
+
+`graphics=auto` recognizes compatible Kitty, Ghostty, WezTerm, and iTerm2 terminals and otherwise falls back to text display; `--graphics kitty` and `--graphics iterm2` explicitly force the corresponding inline-image protocol. `--renderer cpu` is the implemented image renderer. **GPU and hybrid backends are not implemented** and report an error instead of faking acceleration. PNG frames are encoded with zlib, and the terminal displays them; the 3D rasterization itself runs on the CPU.
+
+This is genuine rotation of the PNG texture/alpha silhouette, not a PNG screenshot of the ASCII logo. See the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) and [iTerm2 image documentation](https://iterm2.com/documentation-images.html) for terminal compatibility.
+
 ## Install
 
 On Linux, `make install` installs to `/usr/bin` by default and provides **both** commands, `feh3D` and `feh3d`:
