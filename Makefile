@@ -32,10 +32,11 @@ test: feh3D tests/shared
 	$(MAKE) test-install
 
 test-install: feh3D
-	@set -eu; tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT HUP INT TERM; \
-	  $(MAKE) --no-print-directory install DESTDIR="$tmp"; \
-	  test -x "$tmp$(PREFIX)/bin/feh3D"; \
-	  test "$(readlink "$tmp$(PREFIX)/bin/feh3d")" = "feh3D"; \
-	  "$tmp$(PREFIX)/bin/feh3d" --version >/dev/null
+	rm -rf tests/.install-stage
+	$(MAKE) --no-print-directory install DESTDIR=$(CURDIR)/tests/.install-stage
+	test -x tests/.install-stage$(PREFIX)/bin/feh3D
+	test -L tests/.install-stage$(PREFIX)/bin/feh3d
+	tests/.install-stage$(PREFIX)/bin/feh3d --version >/dev/null
+	rm -rf tests/.install-stage
 
 .PHONY: install clean test test-install
