@@ -18,6 +18,7 @@ feh3D: fetch.c VERSION Makefile
 install: feh3D
 	install -d $(DESTDIR)$(PREFIX)/bin
 	install -m 755 feh3D $(DESTDIR)$(PREFIX)/bin/feh3D
+	install -m 755 feh3D-shell $(DESTDIR)$(PREFIX)/bin/feh3D-shell
 
 clean:
 	rm -f feh3D tests/shared
