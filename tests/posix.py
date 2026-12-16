@@ -317,7 +317,8 @@ class FetchTests(unittest.TestCase):
             )
             result = self.run_fetch(["--frames", "1"], home)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn(b"Legacy: loaded", result.stdout)
+            output = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", result.stdout)
+            self.assertIn(b"Legacy: loaded", output)
 
     def test_shading_and_cli_precedence(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
