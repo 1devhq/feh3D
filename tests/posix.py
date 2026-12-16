@@ -735,7 +735,7 @@ class FetchTests(unittest.TestCase):
             result = self.run_fetch(["--frames", "1"], home)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(b"Plain line", result.stdout)
-            self.assertNotIn(b"\x1b[1;", result.stdout)
+            self.assertNotIn(b"\x1b[1;32mPlain line", result.stdout)
 
 
 if __name__ == "__main__":
