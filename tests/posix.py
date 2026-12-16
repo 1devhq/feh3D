@@ -460,6 +460,46 @@ class FetchTests(unittest.TestCase):
                         self.assertIn("select-pane -t %0", calls)
                         self.assertIn("attach-session", calls)
 
+    def test_persistent_shell_config_launch(self):
+        with tempfile.TemporaryDirectory(prefix="feh3D-shell-") as directory:
+            home = Path(directory)
+            tools = home / "bin"
+            tools.mkdir()
+            tmux = tools / "tmux"
+            tmux.write_text(
+                "#!/bin/sh\n"
+                "printf '%s\\n' \"$*\" >> \"$FEH3D_TMUX_LOG\"\n"
+                "if [ \"$1\" = display-message ]; then printf '%%0\\n'; fi\n"
+            )
+            tmux.chmod(0o755)
+            config_dir = home / ".config" / "feh3D"
+            config_dir.mkdir(parents=True)
+            (config_dir / "config").write_text(
+                "persistent_shell=1\nshell_type=bash\nshell_lines=8\n"
+            )
+            log = home / "tmux.log"
+            log.write_text("")
+            master, slave = pty.openpty()
+            try:
+                fcntl.ioctl(slave, termios.TIOCSWINSZ,
+                            struct.pack("HHHH", 30, 100, 0, 0))
+                env = os.environ.copy()
+                env.update({
+                    "HOME": str(home), "SHELL": "/bin/bash",
+                    "PATH": str(tools) + os.pathsep + env["PATH"],
+                    "FEH3D_TMUX_LOG": str(log),
+                })
+                result = subprocess.run(
+                    [str(EXECUTABLE)], stdin=slave, stdout=slave,
+                    stderr=slave, env=env, timeout=10,
+                )
+            finally:
+                os.close(master)
+                os.close(slave)
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("new-session -d", log.read_text())
+            self.assertIn("split-window", log.read_text())
+
     def test_shading_and_cli_precedence(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
