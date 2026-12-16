@@ -301,6 +301,54 @@ group_separator#hardware=═
 - `custom_Label#id=value` gives a custom field an ID.
 - `custom_colon#id=0|1` toggles the colon on a custom field by ID, while `custom_colon_Label=0|1` targets its visible label.
 
+### Per-label colors
+
+Set a default color or override a specific label or ID. ID-based settings take precedence over label-name settings:
+
+```ini
+os#system
+cpu#processor
+custom_Status#status=Ready
+
+label_color=magenta
+label_color_OS=green
+label_color#system=red
+label_color#processor=cyan
+label_color_Status=white
+label_color#status=blue
+```
+
+Color names are `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, and `white`. Validated numeric ANSI SGR codes are supported too, for example `38;5;123`.
+
+### Boxes for individual fields and named groups
+
+Box selected fields by label or ID, or box a named group following `---#id`. Each box can have its own border style:
+
+```ini
+os#primary
+custom_Status#status=Running
+custom_Next#next=Ready
+---#hardware
+cpu
+gpu
+
+box#primary=1
+box_style#primary=double
+box_Status=1
+box_style#status=dotted
+box#next=1
+box_style#next=dashed
+box_group#hardware=1
+box_style_group#hardware=double
+box_thickness_group#hardware=thick
+box_edges_group#hardware=sharp
+
+# Between 0 and 4 blank lines between consecutive boxes
+box_spacing=2
+```
+
+Use `box_Label=1`, `box#id=1`, or `box_group#id=1` to enable a selected box. Per-box `box_style`, `box_thickness`, and `box_edges` settings accept the same label/ID suffixes, including `_group#id`. A named group box takes precedence over individual boxes inside it. The existing `box=1` remains the whole-info outer box and `box_spacing` defaults to `0`.
+
 Only the ID-related configuration features were ported; `persistent_shell=1` remains exclusive to the experimental branch. See [the configuration reference](docs/configuration.md#id-based-settings) for details.
 
 Use `---` to insert a group break. With `group_separator=─`, the breaks become visible separator lines. `custom_colon=0` removes colons from custom labels, not built-in labels. The box options are independent: `box_thickness` (`thin`/`thick`), `box_edges` (`rounded`/`sharp`), and `box_style` (`solid`/`double`/`dashed`/`dotted`). Remove any field or option you do not want.
