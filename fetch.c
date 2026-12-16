@@ -4836,50 +4836,6 @@ static void set_distro_colors(const char *distro) {
   }
 }
 
-/* CPU image backend: turn the shaded 3D depth/color buffers into RGBA
-   pixels, rather than selecting glyphs. Real PNG frames are then displayed by
-   the terminal via Kitty graphics or the iTerm2 inline-image protocol. */
-static int graphics_render_logo(int mode,int aw,int height,int top,int left,
-                                 int use_color) {
-  int w=aw*sub_cols,h=height*sub_rows;
-  if(w<1||h<1||w>2048||h>2048)return 0;
-  size_t bytes=(size_t)w*(size_t)h*4;
-  unsigned char *rgba=calloc(1,bytes);
-  if(!rgba)return 0;
-  static const unsigned char palette[8][3]={
-    {20,20,20},{235,72,79},{80,220,115},{245,214,91},
-    {99,154,255},{219,112,250},{77,222,225},{245,245,250}
-  };
-  const char *inner=strrchr(color_inner,';');
-  const char *outer=strrchr(color_outer,';');
-  int base_inner=inner?atoi(inner+1):37;
-  int base_outer=outer?atoi(outer+1):35;
-  for(int y=0;y<h;y++) for(int x=0;x<w;x++) {
-    if(zbuf[y][x]<=0)continue;
-    int cc=colorbuf[y][x],ansi=(cc==1)?base_inner:base_outer;
-    if(logo_has_ansi && cc>=30 && cc<=97)ansi=cc;
-    int idx=(ansi>=90&&ansi<=97)?ansi-90:
-            (ansi>=30&&ansi<=37)?ansi-30:7;
-    if(!use_color)idx=7;
-    float light=lumbuf[y][x];
-    if(light<0)light=0;
-    if(light>1)light=1;
-    float shade=.20f+.80f*light;
-    size_t p=((size_t)y*w+(size_t)x)*4;
-    rgba[p]=(unsigned char)(palette[idx][0]*shade);
-    rgba[p+1]=(unsigned char)(palette[idx][1]*shade);
-    rgba[p+2]=(unsigned char)(palette[idx][2]*shade);
-    rgba[p+3]=255;
-  }
-  size_t size=0;
-  unsigned char *png=graphics_png_rgba(rgba,w,h,&size);
-  free(rgba);
-  if(!png)return 0;
-  int ok=graphics_emit_png(mode,png,size,aw,height,top,left);
-  free(png);
-  return ok;
-}
-
 static int image_render_png_frame(const struct image_logo *image,int shape,
         float thickness,float a,float b,float c,int graphics,
         int columns,int rows,int top,int left) {
