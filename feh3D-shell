@@ -1,0 +1,102 @@
+#!/bin/sh
+set -eu
+
+if [ ! -t 0 ] || [ ! -t 1 ]; then
+  printf '%s\n' 'feh3D-shell: an interactive terminal is required' >&2
+  exit 1
+fi
+
+if [ -n "${TMUX:-}" ]; then
+  printf '%s\n' 'feh3D-shell: start this outside an existing tmux session' >&2
+  exit 1
+fi
+
+if ! command -v tmux >/dev/null 2>&1; then
+  printf '%s\n' 'feh3D-shell: tmux is required' >&2
+  exit 1
+fi
+
+shell_type=${SHELL##*/}
+shell_lines=8
+config=${HOME:-}/.config/feh3D/config
+if [ ! -f "$config" ]; then
+  config=${HOME:-}/.config/fetch/config
+fi
+
+if [ -f "$config" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      shell_type=*) shell_type=${line#shell_type=} ;;
+      shell_lines=*) shell_lines=${line#shell_lines=} ;;
+    esac
+  done < "$config"
+fi
+
+if [ "$#" -gt 1 ]; then
+  printf '%s\n' 'Usage: feh3D-shell [bash|zsh|fish]' >&2
+  exit 2
+fi
+
+if [ "$#" -eq 1 ]; then
+  shell_type=$1
+fi
+
+case "$shell_type" in
+  bash|zsh|fish) ;;
+  *) printf '%s\n' 'feh3D-shell: shell must be bash, zsh, or fish' >&2; exit 2 ;;
+esac
+
+case "$shell_lines" in
+  ''|*[!0-9]*) printf '%s\n' 'feh3D-shell: shell_lines must be a number' >&2; exit 2 ;;
+esac
+
+if [ "$shell_lines" -lt 6 ] || [ "$shell_lines" -gt 60 ]; then
+  printf '%s\n' 'feh3D-shell: shell_lines must be between 6 and 60' >&2
+  exit 2
+fi
+
+shell_bin=$(command -v "$shell_type") || {
+  printf 'feh3D-shell: %s is not installed\n' "$shell_type" >&2
+  exit 1
+}
+
+binary=
+case "$0" in
+  */*)
+    if [ -x "${0%/*}/feh3D" ]; then
+      binary=${0%/*}/feh3D
+    fi
+    ;;
+esac
+
+if [ -z "$binary" ]; then
+  binary=$(command -v feh3D) || {
+    printf '%s\n' 'feh3D-shell: feh3D is not installed' >&2
+    exit 1
+  }
+fi
+
+set -- $(stty size)
+rows=${1:-0}
+cols=${2:-0}
+case "$rows:$cols" in
+  *[!0-9:]*|:|0:*|*:0)
+    printf '%s\n' 'feh3D-shell: unable to read terminal size' >&2
+    exit 1
+    ;;
+esac
+
+top_lines=$((rows - shell_lines - 1))
+if [ "$top_lines" -lt 6 ]; then
+  printf '%s\n' 'feh3D-shell: terminal is too short for both panes' >&2
+  exit 1
+fi
+
+session="feh3D-$$"
+tmux new-session -d -s "$session" -x "$cols" -y "$rows" -c "$PWD" "$shell_bin"
+shell_pane=$(tmux display-message -p -t "$session:0.0" '#{pane_id}')
+tmux set-option -t "$session" status off
+tmux split-window -v -b -l "$top_lines" -t "$shell_pane" -c "$PWD" "$binary"
+tmux select-pane -t "$shell_pane"
+tmux set-hook -t "$session" pane-exited "kill-session -t $session"
+exec tmux attach-session -t "$session"
