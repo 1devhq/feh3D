@@ -1216,7 +1216,7 @@ static int parse_local_box_setting(const char *line) {
 }
 
 static struct local_box resolved_box(const char *label, const char *id, int group) {
-  struct local_box b = {{"\0"}, 0, config_box_style,
+  struct local_box b = {"", 0, config_box_style,
                         config_box_thickness, config_box_edges};
   const struct local_box *entries = group ? group_boxes : field_boxes;
   int count = group ? group_box_count : field_box_count;
@@ -1681,25 +1681,26 @@ struct border_chars {
   const char *tl, *tr, *bl, *br, *h, *v;
 };
 
-static struct border_chars border_chars(void) {
+static struct border_chars border_chars_for(int style, int thickness, int edges) {
   struct border_chars c = {"╭", "╮", "╰", "╯", "─", "│"};
-  if (config_box_style == 1) {
-    c = (struct border_chars){"╔", "╗", "╚", "╝", "═", "║"};
-    return c;
-  }
-  if (config_box_thickness) {
+  if (style == 1)
+    return (struct border_chars){"╔", "╗", "╚", "╝", "═", "║"};
+  if (thickness)
     c = (struct border_chars){"┏", "┓", "┗", "┛", "━", "┃"};
-  } else if (config_box_edges) {
+  else if (edges)
     c = (struct border_chars){"┌", "┐", "└", "┘", "─", "│"};
-  }
-  if (config_box_style == 2) {
-    c.h = config_box_thickness ? "╍" : "╌";
-    c.v = config_box_thickness ? "╏" : "╎";
-  } else if (config_box_style == 3) {
-    c.h = config_box_thickness ? "┅" : "┄";
-    c.v = config_box_thickness ? "┇" : "┆";
+  if (style == 2) {
+    c.h = thickness ? "╍" : "╌";
+    c.v = thickness ? "╏" : "╎";
+  } else if (style == 3) {
+    c.h = thickness ? "┅" : "┄";
+    c.v = thickness ? "┇" : "┆";
   }
   return c;
+}
+static struct border_chars border_chars(void) {
+  return border_chars_for(config_box_style, config_box_thickness,
+                          config_box_edges);
 }
 
 static void add_info(const char *label, const char *fmt, ...) {
@@ -1717,17 +1718,30 @@ static void add_info(const char *label, const char *fmt, ...) {
 
   if (is_refresh_pass && current_field >= 0 && field_line[current_field] >= 0) {
     int idx = field_line[current_field];
+    char local[MAX_LINE_LEN];
+    const char *rendered = line;
+    if (line_local_width[idx] > 0) {
+      int width = line_local_width[idx];
+      char clipped[MAX_LINE_LEN];
+      char *p = emit_clipped(clipped, clipped+sizeof(clipped)-1, line, width);
+      *p = '\0';
+      int pad = width - visible_width(clipped);
+      if (pad < 0) pad = 0;
+      struct border_chars bc = border_chars_for(line_local_style[idx],
+          line_local_thickness[idx], line_local_edges[idx]);
+      snprintf(local, sizeof(local), "%s %s%*s %s",
+               bc.v, clipped, pad, "", bc.v);
+      rendered = local;
+    }
     if (box_width > 0) {
-      int w = visible_width(line);
+      int w = visible_width(rendered);
       int pad = box_width - w;
-      if (pad < 0)
-        pad = 0;
-      struct border_chars c = border_chars();
-      char boxed[MAX_LINE_LEN];
-      snprintf(boxed, sizeof(boxed), "%s %s%*s %s", c.v, line, pad, "", c.v);
-      strncpy(fetch_lines[idx], boxed, MAX_LINE_LEN - 1);
+      if (pad < 0) pad = 0;
+      struct border_chars bc = border_chars();
+      snprintf(fetch_lines[idx], MAX_LINE_LEN, "%s %s%*s %s",
+               bc.v, rendered, pad, "", bc.v);
     } else {
-      strncpy(fetch_lines[idx], line, MAX_LINE_LEN - 1);
+      strncpy(fetch_lines[idx], rendered, MAX_LINE_LEN-1);
     }
     fetch_lines[idx][MAX_LINE_LEN - 1] = '\0';
     return;
@@ -1870,6 +1884,15 @@ static void box_wrap_lines(void) {
     out++;
   }
   fetch_line_count = out;
+  /* Whole-info boxing inserts a top border; keep local refresh metadata aligned. */
+  for (int i = start + content_count; i > start; i--) {
+    line_local_width[i] = line_local_width[i-1];
+    line_local_style[i] = line_local_style[i-1];
+    line_local_thickness[i] = line_local_thickness[i-1];
+    line_local_edges[i] = line_local_edges[i-1];
+  }
+  line_local_width[start] = 0;
+  if (out > 0) line_local_width[out-1] = 0;
 
   for (int i = 0; i < F_COUNT; i++)
     if (field_line[i] >= start) {
@@ -1878,6 +1901,104 @@ static void box_wrap_lines(void) {
       else
         field_line[i] = -1;
     }
+}
+
+/* Wrap selected fields or named groups before optional whole-info boxing.
+   A named group box owns its contents; individual boxes inside it are skipped.
+   Each content row retains its field index so live stats can be refreshed. */
+static void box_wrap_selective_lines(void) {
+  const int original_count = fetch_line_count;
+  const int limit = MAX_FETCH_LINES - (config_box ? 2 : 0);
+  char rewritten[MAX_FETCH_LINES][MAX_LINE_LEN];
+  int mapped[MAX_FETCH_LINES];
+  int widths[MAX_FETCH_LINES] = {0};
+  int styles[MAX_FETCH_LINES] = {0};
+  int thicknesses[MAX_FETCH_LINES] = {0};
+  int edges[MAX_FETCH_LINES] = {0};
+  for (int i=0;i<MAX_FETCH_LINES;i++) mapped[i] = -1;
+  int out=0, previous_box=0;
+  const int prefix = config_show_title ? 2 : 0;
+  for (int i=0;i<original_count;) {
+    int start=i,end=i+1,skip_sep=0;
+    struct local_box b={"",0,config_box_style,config_box_thickness,
+                         config_box_edges};
+    if (i>=prefix && group_lines[i] && group_index[i]>=0 &&
+        group_index[i]<group_count && group_id[group_index[i]][0]) {
+      b=resolved_box(NULL,group_id[group_index[i]],1);
+      if (b.enabled) {
+        int next=i+1;
+        while (next<original_count && !group_lines[next]) next++;
+        if (next>i+1) {
+          start=i+1;end=next;skip_sep=1;
+        } else b.enabled=0;
+      }
+    } else if (i>=prefix && !group_lines[i] &&
+               line_owner[i]>=0) {
+      const int owner=line_owner[i];
+      const char *label=NULL,*id=NULL;
+      if (owner>=F_CUSTOM_BASE && owner<F_CUSTOM_BASE+custom_count) {
+        int ci=owner-F_CUSTOM_BASE;
+        label=custom_label[ci];id=custom_id[ci];
+      } else if (owner<F_COUNT) {
+        id=field_id[owner];
+        for (int k=0;field_map[k].name;k++)
+          if (field_map[k].id==owner) { label=field_map[k].name;break; }
+      }
+      b=resolved_box(label,id,0);
+      if (b.enabled) {
+        while (end<original_count && !group_lines[end] &&
+               line_owner[end]==owner) end++;
+      }
+    }
+    int extra=(previous_box && b.enabled)?config_box_spacing:0;
+    int required=end-start+(b.enabled ? 2+extra:0);
+    if (b.enabled && out+required<=limit) {
+      for (int k=0;k<extra;k++) rewritten[out++][0]='\0';
+      int width=0;
+      for (int k=start;k<end;k++) {
+        int n=visible_width(fetch_lines[k]);
+        if (n>width) width=n;
+      }
+      if (width>(MAX_LINE_LEN-32)/3)width=(MAX_LINE_LEN-32)/3;
+      struct border_chars bc=border_chars_for(b.style,b.thickness,b.edges);
+      make_box_border(rewritten[out++],MAX_LINE_LEN,bc.tl,bc.h,bc.tr,width+2);
+      for (int k=start;k<end;k++) {
+        char clipped[MAX_LINE_LEN];
+        char *p=emit_clipped(clipped,clipped+sizeof(clipped)-1,fetch_lines[k],width);
+        *p='\0';
+        int pad=width-visible_width(clipped);
+        if(pad<0)pad=0;
+        snprintf(rewritten[out],MAX_LINE_LEN,"%s %s%*s %s",
+                 bc.v,clipped,pad,"",bc.v);
+        mapped[k]=out;
+        widths[out]=width;styles[out]=b.style;
+        thicknesses[out]=b.thickness;edges[out]=b.edges;
+        out++;
+      }
+      make_box_border(rewritten[out++],MAX_LINE_LEN,bc.bl,bc.h,bc.br,width+2);
+      previous_box=1;
+      i=skip_sep?end:end;
+    } else {
+      /* If the output limit is reached, keep the original unboxed lines. */
+      int from=skip_sep?i:start;
+      int to=skip_sep?end:end;
+      for (int k=from;k<to && out<limit;k++) {
+        snprintf(rewritten[out],MAX_LINE_LEN,"%s",fetch_lines[k]);
+        mapped[k]=out++;
+      }
+      previous_box=0;
+      i=end;
+    }
+  }
+  for (int i=0;i<out;i++) {
+    memcpy(fetch_lines[i],rewritten[i],MAX_LINE_LEN);
+    line_local_width[i]=widths[i];line_local_style[i]=styles[i];
+    line_local_thickness[i]=thicknesses[i];line_local_edges[i]=edges[i];
+  }
+  fetch_line_count=out;
+  for (int k=0;k<F_COUNT;k++)
+    if (field_line[k]>=0)
+      field_line[k]=(field_line[k]<original_count)?mapped[field_line[k]]:-1;
 }
 
 // Runs `<bin> --version` and extracts the first version-looking token
@@ -4705,7 +4826,12 @@ int main(int argc, char **argv) {
           "    box=<0/1>                Draw a border box around the info block\n"
           "    box_thickness=thin|thick  Border weight\n"
           "    box_edges=rounded|sharp  Corner shape\n"
-          "    box_style=solid|double|dashed|dotted\n"
+          "    box_style=solid|double|dashed|dotted\n"          "    box_Label=<0/1>         Box one field by visible label\n"
+          "    box#id=<0/1>            Box a named field\n"
+          "    box_group#id=<0/1>      Box a named group following ---#id\n"
+          "    box_style#id=<style>    Per-field border style\n"
+          "    box_style_group#id=<style> Group border style\n"
+          "    box_spacing=<0..4>      Blank lines between adjacent boxes\n"
           "    title=<text>             Replace user@host title\n"
           "    group_separator=<char>   Separator between field groups\n"
           "    custom_colon=<0/1>       Colon on custom labels\n"
@@ -4980,6 +5106,7 @@ int main(int argc, char **argv) {
     current_field = -1;
   }
   apply_group_separators();
+  box_wrap_selective_lines();
   if (config_box)
     box_wrap_lines();
   apply_layout(show_info);
