@@ -71,6 +71,15 @@ The CPU software renderer projects and lights the textured slab or cut-out solid
 
 `--renderer cpu` is the implemented backend. **GPU and hybrid rendering are not implemented**; both flags fail explicitly. Rendering an actual image does not mean GPU-accelerated rendering. The image path does not invoke shell commands, and the older text renderer remains available for terminals lacking inline image support.
 
+### Troubleshooting image flicker, stretched logos, and colored slab sides
+
+- Image-mode slabs now texture their sides from the corresponding PNG edge pixels instead of one color taken from a corner. If your source has bright edge pixels, the 3D side walls will reflect those colors. Reduce `logo_thickness` to make the sides smaller.
+- The PNG renderer now uses the terminal's physical pixel-to-cell dimensions (with a sane fallback), and iTerm2 preserves aspect ratio rather than stretching image pixels across square-sized cells.
+- Per-frame UI updates avoid clearing the logo area, which previously made animations flicker or disappear. Newer iTerm2 versions may also support Kitty graphics; trying `--graphics kitty` can improve replacement behavior.
+- Transparent PNGs work best for silhouette-based `logo_mode=extrude`. For a uniform rectangular slab regardless of transparency, use `logo_mode=image`.
+
+
+
 ## Fields
 
 List field names one per line to show them, in the order you want. Comment out or remove fields to hide them. If a config file exists, only the fields listed in it are shown.
