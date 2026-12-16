@@ -94,7 +94,7 @@ feh3d --logo-mode image --logo-file ~/Pictures/logo.png --graphics iterm2
 
 The CPU software renderer projects and lights the textured slab or cut-out solid, encodes the rendered pixels as PNG, and sends each frame to the terminal. `graphics=auto` (default) uses Kitty graphics for recognized Kitty/Ghostty/WezTerm sessions, iTerm2 inline PNG for iTerm2, and ASCII on unknown/noninteractive terminals. You can force `graphics=kitty`, `graphics=iterm2`, or `graphics=ascii`; forcing an unsupported protocol may display escape sequences instead of the image.
 
-**Supported input:** 8-bit, non-interlaced PNG with transparency, RGB, grayscale or palette images. Maximum image size is 1024 × 1024 pixels; the source file is capped at 16 MiB. JPEG/WebP/HEIC inputs need conversion to PNG. If no image path is set, Linux tries several common distro-logo PNG paths; success depends on installed icon packages. On macOS, specify `logo_file`.
+**Supported input:** 8-bit, non-interlaced PNG with transparency, RGB, grayscale or palette images. Maximum image size is 1024 × 1024 pixels; the source file is capped at 16 MiB. Other formats are automatically converted through an available ImageMagick or FFmpeg decoder; format availability depends on installed codecs. If no image path is set, Linux tries several common distro-logo PNG paths; success depends on installed icon packages. On macOS, specify `logo_file`.
 
 `--renderer cpu` is the implemented backend. **GPU and hybrid rendering are not implemented**; both flags fail explicitly. Rendering an actual image does not mean GPU-accelerated rendering. The image path does not invoke shell commands, and the older text renderer remains available for terminals lacking inline image support.
 
