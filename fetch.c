@@ -997,6 +997,9 @@ static int field_count = 0;
 static char custom_label[MAX_CUSTOM][64];
 static char custom_value[MAX_CUSTOM][256];
 static int custom_count = 0;
+static char custom_colon_label[MAX_CUSTOM][64];
+static int custom_colon_value[MAX_CUSTOM];
+static int custom_colon_count = 0;
 static int is_refresh_pass = 0;     // 1 during the animation refresh tick
 static char label_color[32] = "35"; // default magenta
 static int config_height = 0;       // 0 = auto (match info lines)
@@ -1196,6 +1199,38 @@ static void load_config(void) {
       else if (strcmp(val, "1") == 0 || strcasecmp(val, "yes") == 0 ||
                strcasecmp(val, "true") == 0)
         config_custom_colon = 1;
+      continue;
+    }
+    if (strncmp(line, "custom_colon_", 13) == 0) {
+      char *eq = strchr(line + 13, '=');
+      if (eq && eq > line + 13) {
+        char *val = eq + 1;
+        strip_inline_hint(val);
+        int enabled = -1;
+        if (strcmp(val, "0") == 0 || strcasecmp(val, "no") == 0 ||
+            strcasecmp(val, "false") == 0)
+          enabled = 0;
+        else if (strcmp(val, "1") == 0 || strcasecmp(val, "yes") == 0 ||
+                 strcasecmp(val, "true") == 0)
+          enabled = 1;
+        if (enabled >= 0) {
+          int len = (int)(eq - (line + 13));
+          if (len < (int)sizeof(custom_colon_label[0])) {
+            int i = 0;
+            while (i < custom_colon_count &&
+                   !(strlen(custom_colon_label[i]) == (size_t)len &&
+                     strncmp(custom_colon_label[i], line + 13, len) == 0))
+              i++;
+            if (i < MAX_CUSTOM) {
+              if (i == custom_colon_count)
+                custom_colon_count++;
+              memcpy(custom_colon_label[i], line + 13, len);
+              custom_colon_label[i][len] = '\0';
+              custom_colon_value[i] = enabled;
+            }
+          }
+        }
+      }
       continue;
     }
     if (strncmp(line, "box_thickness=", 14) == 0) {
@@ -1479,9 +1514,16 @@ static void add_info(const char *label, const char *fmt, ...) {
 }
 
 static void add_custom_info(const char *label, const char *value) {
+  int colon = config_custom_colon;
+  for (int i = 0; i < custom_colon_count; i++) {
+    if (strcmp(custom_colon_label[i], label) == 0) {
+      colon = custom_colon_value[i];
+      break;
+    }
+  }
   char line[MAX_LINE_LEN];
   snprintf(line, sizeof(line), "\033[1;%sm%s\033[0m%s%s",
-           label_color, label, config_custom_colon ? ": " : " ", value);
+           label_color, label, colon ? ": " : " ", value);
   add_line(line);
 }
 
@@ -4416,7 +4458,8 @@ int main(int argc, char **argv) {
           "    box_style=solid|double|dashed|dotted\n"
           "    title=<text>             Replace user@host title\n"
           "    group_separator=<char>   Separator between field groups\n"
-          "    custom_colon=<0/1>       Colon on custom labels\n\n"
+          "    custom_colon=<0/1>       Colon on custom labels\n"
+          "    custom_colon_Label=<0/1> Override a single custom label\n\n"
           "Logo: ~/.config/feh3D/logo.txt\n"
           "  Custom ASCII/Unicode logo. Add '# distro: <name>' as the\n"
           "  first line to set the color scheme.\n");
