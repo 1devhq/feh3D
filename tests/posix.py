@@ -252,6 +252,73 @@ class FetchTests(unittest.TestCase):
                         self.assertIn(b"Test: visible", output)
                         self.assertEqual("╭".encode() in output, bool(box))
 
+    def test_custom_appearance(self):
+        with tempfile.TemporaryDirectory(prefix="feh3D-test-") as directory:
+            home = Path(directory)
+            config_dir = home / ".config" / "feh3D"
+            config_dir.mkdir(parents=True)
+            (config_dir / "logo.txt").write_text("@@@\n")
+            config = config_dir / "config"
+            config.write_text(
+                "title=siLinux\nseparator=~\ngroup_separator=─\n"
+                "custom_colon=0\nbox=1\nbox_thickness=thick\n"
+                "box_edges=sharp\nbox_style=dashed\n"
+                "custom_Test=visible\n---\ncustom_Again=value\n"
+            )
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", result.stdout)
+            self.assertIn(b"siLinux", output)
+            self.assertIn(b"~~~~~~~", output)
+            self.assertIn(b"Test visible", output)
+            self.assertIn(b"Again value", output)
+            self.assertNotIn(b"Test:", output)
+            self.assertIn("┏".encode(), output)
+            self.assertIn("╍".encode(), output)
+            self.assertIn("╏".encode(), output)
+            self.assertIn("─".encode(), output)
+
+    def test_box_styles(self):
+        with tempfile.TemporaryDirectory(prefix="feh3D-test-") as directory:
+            home = Path(directory)
+            config_dir = home / ".config" / "feh3D"
+            config_dir.mkdir(parents=True)
+            (config_dir / "logo.txt").write_text("@@@\n")
+            config = config_dir / "config"
+            settings = [
+                ("thin", "rounded", "solid", "╭", "─", "│"),
+                ("thin", "sharp", "solid", "┌", "─", "│"),
+                ("thick", "sharp", "solid", "┏", "━", "┃"),
+                ("thin", "sharp", "dashed", "┌", "╌", "╎"),
+                ("thick", "sharp", "dotted", "┏", "┅", "┇"),
+                ("thick", "rounded", "solid", "┏", "━", "┃"),
+                ("thick", "rounded", "double", "╔", "═", "║"),
+            ]
+            for thickness, edges, style, corner, horizontal, vertical in settings:
+                with self.subTest(thickness=thickness, edges=edges, style=style):
+                    config.write_text(
+                        f"show_title=0\nbox=1\nbox_thickness={thickness}\n"
+                        f"box_edges={edges}\nbox_style={style}\ncustom_Test=visible\n"
+                    )
+                    result = self.run_fetch(["--frames", "1"], home)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(corner.encode(), result.stdout)
+                    self.assertIn(horizontal.encode(), result.stdout)
+                    self.assertIn(vertical.encode(), result.stdout)
+
+    def test_legacy_config_fallback(self):
+        with tempfile.TemporaryDirectory(prefix="feh3D-test-") as directory:
+            home = Path(directory)
+            old_config_dir = home / ".config" / "fetch"
+            old_config_dir.mkdir(parents=True)
+            (old_config_dir / "logo.txt").write_text("@@@\n")
+            (old_config_dir / "config").write_text(
+                "show_title=0\ncustom_Legacy=loaded\n"
+            )
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(b"Legacy: loaded", result.stdout)
+
     def test_shading_and_cli_precedence(self):
         with tempfile.TemporaryDirectory(prefix="fetch-test-") as directory:
             home = Path(directory)
