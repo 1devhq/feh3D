@@ -106,6 +106,44 @@ box_style=dashed
 `title` overrides the user@host heading, retaining the existing title separator.
 `group_separator` replaces `---` gaps with repeated copies of one printable UTF-8 character, sized to the widest information line. Empty disables it.
 `custom_colon=0` removes the colon from custom field labels while leaving built-in labels unchanged.
+
+Custom fields can be assigned CSS-style IDs with `#id`, and individual settings override the global value regardless of where they appear in the file:
+
+```ini
+custom_colon=0
+custom_Project#project=feh3D
+custom_Developer#author=1devhq
+custom_colon#project=1
+```
+
+This prints `Project: feh3D` and `Developer 1devhq`. The original label-specific form `custom_colon_Project=1` also works; an ID override takes precedence when both exist.
+
+Group dividers can also be named and styled independently:
+
+```ini
+group_separator=─
+os
+kernel
+---#hardware
+cpu
+gpu
+---#footer
+custom_Project#project=feh3D
+group_separator#hardware=·
+```
+
+The hardware divider uses `·` while the footer inherits `─`. An empty `group_separator#id=` leaves that divider blank. Built-in fields can also carry IDs such as `kernel#system`; those IDs are reserved for future field-specific settings. IDs are internal and never appear in the rendered labels.
+
+For an animated header that stays visible while typing in Bash, Zsh, or Fish, use:
+
+```ini
+persistent_shell=1
+shell_type=bash
+shell_lines=8
+```
+
+Launch `feh3D` without arguments to open the persistent layout, or explicitly run `feh3D-shell [bash|zsh|fish]`. This requires **tmux**. The animation runs in the top pane and your interactive shell occupies the bottom pane. It works in a bare Linux TTY as well as graphical terminals. Set `persistent_shell=0` or use a normal `feh3D --frames N` invocation for the original one-shot behavior. `shell_lines` controls the bottom pane (6 to 60 lines) and requires enough total terminal height for both panes. The launcher must be installed with `make install` or run with `sh ./feh3D-shell` from the repository.
+
 `box_thickness` accepts `thin` (default) or `thick`.
 `box_edges` accepts `rounded` (default) or `sharp`.
 `box_style` accepts `solid` (default), `double`, `dashed`, or `dotted`.
