@@ -953,6 +953,11 @@ static int POINT_COUNT = 0;
 #define MAX_LINE_LEN 512
 static char fetch_lines[MAX_FETCH_LINES][MAX_LINE_LEN];
 static unsigned char group_lines[MAX_FETCH_LINES];
+static int line_owner[MAX_FETCH_LINES];
+static int line_local_width[MAX_FETCH_LINES];
+static int line_local_style[MAX_FETCH_LINES];
+static int line_local_thickness[MAX_FETCH_LINES];
+static int line_local_edges[MAX_FETCH_LINES];
 static int group_index[MAX_FETCH_LINES];
 static int fetch_line_count = 0;
 
@@ -1024,6 +1029,14 @@ static int config_box = 0;        // 0 = off (default), 1 = on
 static int config_box_thickness = 0;
 static int config_box_edges = 0;
 static int config_box_style = 0;
+static int config_box_spacing = 0;
+/* Per-field or per-group box controls; -1 means inherit a setting. */
+struct local_box {
+  char selector[64];
+  int enabled, style, thickness, edges;
+};
+static struct local_box field_boxes[MAX_FIELDS], group_boxes[MAX_FIELDS];
+static int field_box_count = 0, group_box_count = 0;
 static int config_custom_colon = 1;
 static char config_title[256] = "";
 static char config_group_separator[8] = "";
@@ -1124,6 +1137,104 @@ static const char *color_for_label(const char *label, const char *id) {
           strcmp(label_color_target[i] + 1, id) == 0)
         color = label_color_override[i];
   return color;
+}
+
+static int parse_local_box_setting(const char *line) {
+  static const struct {
+    const char *prefix;
+    int group, property;
+  } kinds[] = {
+    {"box_style_group", 1, 1}, {"box_thickness_group", 1, 2},
+    {"box_edges_group", 1, 3}, {"box_group", 1, 0},
+    {"box_style", 0, 1}, {"box_thickness", 0, 2},
+    {"box_edges", 0, 3}, {"box", 0, 0}
+  };
+  for (size_t k = 0; k < sizeof(kinds)/sizeof(kinds[0]); k++) {
+    size_t prefix = strlen(kinds[k].prefix);
+    if (strncmp(line, kinds[k].prefix, prefix) ||
+        (line[prefix] != '#' && line[prefix] != '_'))
+      continue;
+    /* Group selectors require an explicit ID, e.g. box_group#hardware. */
+    if (kinds[k].group && line[prefix] != '#') return 1;
+    const int by_id = line[prefix] == '#';
+    const char *start = line + prefix + 1;
+    const char *eq = strchr(start, '=');
+    if (!eq || eq == start || (size_t)(eq-start)+by_id >= 64) return 1;
+    char selector[64] = "";
+    if (by_id) selector[0] = '#';
+    size_t n = (size_t)(eq - start);
+    memcpy(selector + by_id, start, n);
+    selector[n + by_id] = '\0';
+    char value[64];
+    snprintf(value, sizeof(value), "%s", eq+1);
+    strip_inline_hint(value);
+    int parsed = -1;
+    switch (kinds[k].property) {
+      case 0:
+        if (!strcmp(value,"1") || !strcasecmp(value,"yes") ||
+            !strcasecmp(value,"true")) parsed = 1;
+        else if (!strcmp(value,"0") || !strcasecmp(value,"no") ||
+                 !strcasecmp(value,"false")) parsed = 0;
+        break;
+      case 1:
+        if (!strcmp(value,"solid")) parsed=0;
+        else if (!strcmp(value,"double")) parsed=1;
+        else if (!strcmp(value,"dashed")) parsed=2;
+        else if (!strcmp(value,"dotted")) parsed=3;
+        break;
+      case 2:
+        if (!strcmp(value,"thin")) parsed=0;
+        else if (!strcmp(value,"thick")) parsed=1;
+        break;
+      case 3:
+        if (!strcmp(value,"rounded")) parsed=0;
+        else if (!strcmp(value,"sharp")) parsed=1;
+        break;
+    }
+    if (parsed < 0) {
+      fprintf(stderr,"feh3D: ignoring invalid local box setting\n");
+      return 1;
+    }
+    struct local_box *items = kinds[k].group ? group_boxes : field_boxes;
+    int *count = kinds[k].group ? &group_box_count : &field_box_count;
+    int i=0;
+    while (i < *count && strcmp(items[i].selector, selector)) i++;
+    if (i == *count) {
+      if (*count >= MAX_FIELDS) return 1;
+      ++*count;
+      memset(&items[i],0,sizeof(items[i]));
+      snprintf(items[i].selector,sizeof(items[i].selector),"%s",selector);
+      items[i].enabled=items[i].style=items[i].thickness=items[i].edges=-1;
+    }
+    if (kinds[k].property==0) items[i].enabled=parsed;
+    else if (kinds[k].property==1) items[i].style=parsed;
+    else if (kinds[k].property==2) items[i].thickness=parsed;
+    else items[i].edges=parsed;
+    return 1;
+  }
+  return 0;
+}
+
+static struct local_box resolved_box(const char *label, const char *id, int group) {
+  struct local_box b = {{"\0"}, 0, config_box_style,
+                        config_box_thickness, config_box_edges};
+  const struct local_box *entries = group ? group_boxes : field_boxes;
+  int count = group ? group_box_count : field_box_count;
+  /* The visible label is less specific than an explicit ID. */
+  for (int pass=0;pass<2;pass++) {
+    for (int i=0;i<count;i++) {
+      int is_id = entries[i].selector[0]=='#';
+      if (is_id != pass) continue;
+      if (is_id ? (!id || !*id || strcmp(entries[i].selector+1,id)) :
+                  (!label || strcasecmp(entries[i].selector,label)))
+        continue;
+      if (entries[i].enabled>=0) b.enabled=entries[i].enabled;
+      if (entries[i].style>=0) b.style=entries[i].style;
+      if (entries[i].thickness>=0) b.thickness=entries[i].thickness;
+      if (entries[i].edges>=0) b.edges=entries[i].edges;
+    }
+  }
+  return b;
 }
 
 static void load_config(void) {
@@ -1317,6 +1428,15 @@ static void load_config(void) {
       }
       continue;
     }
+    if (strncmp(line, "box_spacing=", 12) == 0) {
+      int spacing = -1;
+      char *val = line + 12;
+      strip_inline_hint(val);
+      if (parse_integer("box_spacing", val, 0, 4, &spacing))
+        config_box_spacing = spacing;
+      continue;
+    }
+    if (parse_local_box_setting(line)) continue;
     if (strncmp(line, "box_thickness=", 14) == 0) {
       char *val = line + 14;
       strip_inline_hint(val);
@@ -1548,6 +1668,7 @@ static void add_line(const char *line) {
   strncpy(fetch_lines[fetch_line_count], line, MAX_LINE_LEN - 1);
   fetch_lines[fetch_line_count][MAX_LINE_LEN - 1] = '\0';
   sanitize_text(fetch_lines[fetch_line_count]);
+  line_owner[fetch_line_count] = current_field;
   fetch_line_count++;
 }
 
@@ -4833,6 +4954,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < field_count; i++) {
       int id = field_order[i];
       if (id == F_SEPARATOR) {
+        current_field = -1;
         if (fetch_line_count < MAX_FETCH_LINES) {
           group_lines[fetch_line_count] = 1;
           group_index[fetch_line_count] = group++;
@@ -4840,8 +4962,11 @@ int main(int argc, char **argv) {
         }
       } else if (id >= F_CUSTOM_BASE && id < F_CUSTOM_BASE + MAX_CUSTOM) {
         int ci = id - F_CUSTOM_BASE;
+        current_field = id;
         add_custom_info(ci);
+        current_field = -1;
       } else if (id == F_COLORS) {
+        current_field = -1;
         add_line("");
         add_line("\033[40m   \033[41m   \033[42m   \033[43m   "
                  "\033[44m   \033[45m   \033[46m   \033[47m   \033[0m");
