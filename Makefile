@@ -29,14 +29,14 @@ upgrade: feh3D
 	$(MAKE) --no-print-directory install DESTDIR="$(DESTDIR)" PREFIX="$(PREFIX)"
 	@if [ "$(PREFIX)" = "/usr" ]; then \
 	  legacy="$(DESTDIR)/usr/local/bin"; \
-	  if [ -f "$legacy/feh3D" ] && [ ! -L "$legacy/feh3D" ] && \
-	     "$legacy/feh3D" --version 2>/dev/null | grep -q '^feh3D '; then \
-	    rm -f "$legacy/feh3D"; \
-	    echo "Removed verified legacy $legacy/feh3D"; \
+	  if [ -f "$$legacy/feh3D" ] && [ ! -L "$$legacy/feh3D" ] && \
+	     "$$legacy/feh3D" --version 2>/dev/null | grep -q '^feh3D '; then \
+	    rm -f "$$legacy/feh3D"; \
+	    echo "Removed verified legacy $$legacy/feh3D"; \
 	  fi; \
-	  if [ -L "$legacy/feh3d" ] && [ "$(readlink "$legacy/feh3d")" = "feh3D" ] && \
-	     [ ! -e "$legacy/feh3d" ]; then \
-	    rm -f "$legacy/feh3d"; \
+	  if [ -L "$$legacy/feh3d" ] && [ "$$(readlink "$$legacy/feh3d")" = "feh3D" ] && \
+	     [ ! -e "$$legacy/feh3d" ]; then \
+	    rm -f "$$legacy/feh3d"; \
 	  fi; \
 	fi
 
