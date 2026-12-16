@@ -280,9 +280,9 @@ v_alignment=top
 h_alignment=left
 ```
 
-### ID-based customization (experimental branch)
+### ID-based customization
 
-The `feat/persistent-shell` branch includes **ID-aware config syntax**. These features are **not in `main` yet**, so the following is a branch-specific example, not a working config for the default release:
+The main branch now supports **ID-aware configuration** for built-in fields, custom fields and named separators. All examples below work in the standard build:
 
 ```ini
 os#os-primary
@@ -301,7 +301,7 @@ group_separator#hardware=═
 - `custom_Label#id=value` gives a custom field an ID.
 - `custom_colon#id=0|1` toggles the colon on a custom field by ID, while `custom_colon_Label=0|1` targets its visible label.
 
-The ID syntax is implemented in [`feat/persistent-shell`](https://github.com/1devhq/feh3D/tree/feat/persistent-shell), alongside other experimental features. It has **not** been merged into `main`. See [the configuration reference](docs/configuration.md#experimental-id-based-settings) for details.
+Only the ID-related configuration features were ported; `persistent_shell=1` remains exclusive to the experimental branch. See [the configuration reference](docs/configuration.md#id-based-settings) for details.
 
 Use `---` to insert a group break. With `group_separator=─`, the breaks become visible separator lines. `custom_colon=0` removes colons from custom labels, not built-in labels. The box options are independent: `box_thickness` (`thin`/`thick`), `box_edges` (`rounded`/`sharp`), and `box_style` (`solid`/`double`/`dashed`/`dotted`). Remove any field or option you do not want.
 
