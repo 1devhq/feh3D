@@ -99,6 +99,29 @@ These render like built-in fields (`Pronouns: he/him`) with the configured label
 Text preserves UTF-8 and ANSI SGR colors, but discards malformed UTF-8 and
 terminal control characters such as clipboard-setting escapes.
 
+## Standalone text (without labels)
+
+Use `text=...` to insert literal text among system-info fields. It is displayed **without a label, colon, or generated value**. This is separate from `custom_Label=value`, which creates a labeled field.
+
+```ini
+show_title=0
+text=Welcome!
+os
+---#hardware
+text#heading=HARDWARE
+cpu
+gpu
+text#note=This is ordinary text; = signs are kept.
+
+box#heading=1
+box_style#heading=double
+box#note=1
+box_style#note=dotted
+box_spacing=1
+```
+
+`text#id=content` attaches an optional ID to the line. This makes it usable with `box#id`, `box_style#id`, `box_thickness#id`, and `box_edges#id`. The line still renders only its content, not the ID. Without an ID, `text=content` displays normally. Up to **16** text entries are allowed; they follow the order they appear in the config. UTF-8 is supported and potentially unsafe terminal control sequences are sanitized. Text is static, not evaluated as a shell command, and is not a dynamic system-info field.
+
 ## ID-based settings
 
 **Availability:** The ID syntax is supported on `main`. It was selectively ported from `feat/persistent-shell`; the actual persistent-shell feature remains experimental.
