@@ -993,7 +993,9 @@ enum {
 #define F_SEPARATOR F_COUNT
 #define F_CUSTOM_BASE (F_COUNT + 1)
 #define MAX_CUSTOM 16
-#define MAX_FIELDS (F_COUNT + MAX_CUSTOM + 16)
+#define MAX_TEXT 16
+#define F_TEXT_BASE (F_CUSTOM_BASE + MAX_CUSTOM)
+#define MAX_FIELDS (F_COUNT + MAX_CUSTOM + MAX_TEXT + 16)
 
 static int field_enabled[F_COUNT];
 static int field_order[MAX_FIELDS];
@@ -1005,6 +1007,10 @@ static char custom_label[MAX_CUSTOM][64];
 static char custom_id[MAX_CUSTOM][64];
 static char custom_value[MAX_CUSTOM][256];
 static int custom_count = 0;
+/* Standalone text entries have no label/value pair. */
+static char text_id[MAX_TEXT][64];
+static char text_value[MAX_TEXT][256];
+static int text_count = 0;
 static char custom_colon_label[MAX_CUSTOM][64];
 static int custom_colon_value[MAX_CUSTOM];
 static int custom_colon_count = 0;
@@ -1614,6 +1620,33 @@ static void load_config(void) {
       continue;
     }
 
+    /* Standalone literal text, optionally addressable as text#id=value. */
+    if (strncmp(line, "text=", 5) == 0 ||
+        strncmp(line, "text#", 5) == 0) {
+      char *value = NULL;
+      char id[64] = "";
+      if (line[4] == '=') {
+        value = line + 5;
+      } else {
+        char *eq = strchr(line + 5, '=');
+        if (eq && eq > line + 5) {
+          size_t n = (size_t)(eq - (line + 5));
+          if (n < sizeof(id)) {
+            memcpy(id, line + 5, n);
+            id[n] = '\0';
+            value = eq + 1;
+          }
+        }
+      }
+      if (value && text_count < MAX_TEXT && field_count < MAX_FIELDS) {
+        snprintf(text_id[text_count], sizeof(text_id[0]), "%s", id);
+        snprintf(text_value[text_count], sizeof(text_value[0]), "%s", value);
+        field_order[field_count++] = F_TEXT_BASE + text_count;
+        text_count++;
+      }
+      continue;
+    }
+
     // Custom static field: custom_Label=value
     if (strncmp(line, "custom_", 7) == 0) {
       char *eq = strchr(line + 7, '=');
@@ -1936,7 +1969,10 @@ static void box_wrap_selective_lines(void) {
                line_owner[i]>=0) {
       const int owner=line_owner[i];
       const char *label=NULL,*id=NULL;
-      if (owner>=F_CUSTOM_BASE && owner<F_CUSTOM_BASE+custom_count) {
+      if (owner>=F_TEXT_BASE && owner<F_TEXT_BASE+text_count) {
+        int ti=owner-F_TEXT_BASE;
+        label="text";id=text_id[ti];
+      } else if (owner>=F_CUSTOM_BASE && owner<F_CUSTOM_BASE+custom_count) {
         int ci=owner-F_CUSTOM_BASE;
         label=custom_label[ci];id=custom_id[ci];
       } else if (owner<F_COUNT) {
@@ -4795,7 +4831,9 @@ int main(int argc, char **argv) {
           "    colors\n\n"
           "  Separators and custom fields:\n"
           "    ---                      Blank line separator\n"
-          "    custom_Label=value       Static field (e.g. custom_Pronouns=he/him)\n\n"
+          "    custom_Label=value       Static field (e.g. custom_Pronouns=he/him)\n"
+          "    text=<content>           Show literal text without a label\n"
+          "    text#id=<content>        Named text, usable with box#id\n\n"
           "  Extra disks:\n"
           "    disk=/home               Show additional mount point\n"
           "    disk=/data               (repeat for multiple mounts)\n\n"
@@ -5090,6 +5128,11 @@ int main(int argc, char **argv) {
         int ci = id - F_CUSTOM_BASE;
         current_field = id;
         add_custom_info(ci);
+        current_field = -1;
+      } else if (id >= F_TEXT_BASE && id < F_TEXT_BASE + text_count) {
+        int ti = id - F_TEXT_BASE;
+        current_field = id;
+        add_line(text_value[ti]);
         current_field = -1;
       } else if (id == F_COLORS) {
         current_field = -1;
