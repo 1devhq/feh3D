@@ -15,10 +15,30 @@ endif
 feh3D: fetch.c VERSION Makefile
 	$(CC) $(CFLAGS) $(LDFLAGS) -DFETCH_VERSION='"$(VERSION)"' -DFETCH_CODENAME='"$(CODENAME)"' -DFETCH_ARCH='"$(UNAME_M)"' -DFETCH_OS='"$(UNAME_S)"' -o $@ $< $(LDLIBS)
 
+# Atomic replacement avoids "Text file busy" when upgrading a running binary.
 install: feh3D
-	install -d $(DESTDIR)$(PREFIX)/bin
-	install -m 755 feh3D $(DESTDIR)$(PREFIX)/bin/feh3D
-	ln -sfn feh3D $(DESTDIR)$(PREFIX)/bin/feh3d
+	install -d "$(DESTDIR)$(PREFIX)/bin"
+	install -m 755 feh3D "$(DESTDIR)$(PREFIX)/bin/.feh3D.new"
+	mv -f "$(DESTDIR)$(PREFIX)/bin/.feh3D.new" "$(DESTDIR)$(PREFIX)/bin/feh3D"
+	ln -sfn feh3D "$(DESTDIR)$(PREFIX)/bin/feh3d"
+
+# Upgrade a previous installation after updating this source checkout.
+# When migrating Linux's old /usr/local/bin install to /usr/bin,
+# remove only legacy executables positively identified as feh3D.
+upgrade: feh3D
+	$(MAKE) --no-print-directory install DESTDIR="$(DESTDIR)" PREFIX="$(PREFIX)"
+	@if [ "$(PREFIX)" = "/usr" ]; then \
+	  legacy="$(DESTDIR)/usr/local/bin"; \
+	  if [ -f "$legacy/feh3D" ] && [ ! -L "$legacy/feh3D" ] && \
+	     "$legacy/feh3D" --version 2>/dev/null | grep -q '^feh3D '; then \
+	    rm -f "$legacy/feh3D"; \
+	    echo "Removed verified legacy $legacy/feh3D"; \
+	  fi; \
+	  if [ -L "$legacy/feh3d" ] && [ "$(readlink "$legacy/feh3d")" = "feh3D" ] && \
+	     [ ! -e "$legacy/feh3d" ]; then \
+	    rm -f "$legacy/feh3d"; \
+	  fi; \
+	fi
 
 clean:
 	rm -f feh3D tests/shared
@@ -30,6 +50,7 @@ test: feh3D tests/shared
 	./tests/shared
 	python3 tests/posix.py
 	$(MAKE) test-install
+	$(MAKE) test-upgrade
 
 test-install: feh3D
 	rm -rf tests/.install-stage
@@ -39,4 +60,18 @@ test-install: feh3D
 	tests/.install-stage$(PREFIX)/bin/feh3d --version >/dev/null
 	rm -rf tests/.install-stage
 
-.PHONY: install clean test test-install
+test-upgrade: feh3D
+	rm -rf tests/.upgrade-stage
+	install -d tests/.upgrade-stage/usr/local/bin
+	printf '#!/bin/sh\nprintf "feh3D 1.0.0 legacy\\n"\n' > tests/.upgrade-stage/usr/local/bin/feh3D
+	chmod +x tests/.upgrade-stage/usr/local/bin/feh3D
+	ln -s feh3D tests/.upgrade-stage/usr/local/bin/feh3d
+	$(MAKE) --no-print-directory upgrade PREFIX=/usr DESTDIR="$(CURDIR)/tests/.upgrade-stage"
+	test -x tests/.upgrade-stage/usr/bin/feh3D
+	test -L tests/.upgrade-stage/usr/bin/feh3d
+	tests/.upgrade-stage/usr/bin/feh3d --version >/dev/null
+	test ! -e tests/.upgrade-stage/usr/local/bin/feh3D
+	test ! -L tests/.upgrade-stage/usr/local/bin/feh3d
+	rm -rf tests/.upgrade-stage
+
+.PHONY: install upgrade clean test test-install test-upgrade
