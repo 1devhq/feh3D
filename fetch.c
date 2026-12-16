@@ -992,6 +992,7 @@ enum {
 
 static int field_enabled[F_COUNT];
 static int field_order[MAX_FIELDS];
+static char field_id[F_COUNT][64];
 static int field_line[F_COUNT]; // line index for each field (-1 if not shown)
 static int current_field = -1;  // which field is currently being gathered
 static int field_count = 0;
@@ -1486,8 +1487,14 @@ static void load_config(void) {
 
     // Match field name
     for (int i = 0; field_map[i].name; i++) {
-      if (strcasecmp(line, field_map[i].name) == 0) {
+      size_t name_len = strlen(field_map[i].name);
+      if (strncasecmp(line, field_map[i].name, name_len) == 0 &&
+          (line[name_len] == '\0' ||
+           (line[name_len] == '#' && line[name_len + 1]))) {
         int id = field_map[i].id;
+        if (line[name_len] == '#')
+          snprintf(field_id[id], sizeof(field_id[0]), "%s",
+                   line + name_len + 1);
         if (!field_enabled[id] && field_count < MAX_FIELDS) {
           field_enabled[id] = 1;
           field_order[field_count++] = id;
