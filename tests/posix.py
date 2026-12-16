@@ -381,6 +381,20 @@ class FetchTests(unittest.TestCase):
                         if global_character:
                             self.assertIn(global_character.encode(), clean)
 
+    def test_builtin_field_ids(self):
+        with tempfile.TemporaryDirectory(prefix="feh3D-test-") as directory:
+            home = Path(directory)
+            config_dir = home / ".config" / "feh3D"
+            config_dir.mkdir(parents=True)
+            (config_dir / "logo.txt").write_text("@@@\n")
+            (config_dir / "config").write_text("show_title=0\nos#system\nkernel#version\n")
+            result = self.run_fetch(["--frames", "1"], home)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            clean = re.sub(rb"\x1b\[[0-?]*[ -/]*[@-~]", b"", result.stdout)
+            self.assertIn(b"OS:", clean)
+            self.assertIn(b"Kernel:", clean)
+            self.assertNotIn(b"#system", clean)
+
     def test_legacy_custom_colon_override(self):
         with tempfile.TemporaryDirectory(prefix="feh3D-test-") as directory:
             home = Path(directory)
