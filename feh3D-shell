@@ -16,7 +16,8 @@ if ! command -v tmux >/dev/null 2>&1; then
   exit 1
 fi
 
-shell_type=${SHELL##*/}
+default_shell=${SHELL:-/bin/bash}
+shell_type=${default_shell##*/}
 shell_lines=8
 config=${HOME:-}/.config/feh3D/config
 if [ ! -f "$config" ]; then
@@ -96,7 +97,7 @@ session="feh3D-$$"
 tmux new-session -d -s "$session" -x "$cols" -y "$rows" -c "$PWD" "$shell_bin"
 shell_pane=$(tmux display-message -p -t "$session:0.0" '#{pane_id}')
 tmux set-option -t "$session" status off
-tmux split-window -v -b -l "$top_lines" -t "$shell_pane" -c "$PWD" "$binary"
+tmux split-window -v -b -l "$top_lines" -t "$shell_pane" -c "$PWD" env FEH3D_SHELL_RENDER=1 "$binary"
 tmux select-pane -t "$shell_pane"
 tmux set-hook -t "$session" pane-exited "kill-session -t $session"
 exec tmux attach-session -t "$session"
