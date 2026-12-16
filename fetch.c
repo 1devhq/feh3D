@@ -1909,7 +1909,7 @@ static void box_wrap_lines(void) {
 static void box_wrap_selective_lines(void) {
   const int original_count = fetch_line_count;
   const int limit = MAX_FETCH_LINES - (config_box ? 2 : 0);
-  char rewritten[MAX_FETCH_LINES][MAX_LINE_LEN];
+  char rewritten[MAX_FETCH_LINES][MAX_LINE_LEN] = {{0}};
   int mapped[MAX_FETCH_LINES];
   int widths[MAX_FETCH_LINES] = {0};
   int styles[MAX_FETCH_LINES] = {0};
