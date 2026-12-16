@@ -54,7 +54,15 @@ Thickness is adjustable for **both** `image` and `extrude` (`0.01` to `3.0`; `--
 
 `graphics=auto` recognizes compatible Kitty, Ghostty, WezTerm, and iTerm2 terminals and otherwise falls back to text display; `--graphics kitty` and `--graphics iterm2` explicitly force the corresponding inline-image protocol. `--renderer cpu` is the implemented image renderer. **GPU and hybrid backends are not implemented** and report an error instead of faking acceleration. PNG frames are encoded with zlib, and the terminal displays them; the 3D rasterization itself runs on the CPU.
 
-This is genuine rotation of the PNG texture/alpha silhouette, not a PNG screenshot of the ASCII logo. See the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) and [iTerm2 image documentation](https://iterm2.com/documentation-images.html) for terminal compatibility.
+This is genuine rotation of the PNG texture/alpha silhouette, not a PNG screenshot of the ASCII logo.
+
+### Image-mode appearance and animation troubleshooting
+
+Image mode now **samples textures along the sides** of the thick slab; it no longer stretches a single corner pixel across an entire edge. The PNG's original color still affects the slab's edge texture. Use a smaller `logo_thickness` for a subtler 3D edge.
+
+The image's display rectangle uses terminal **pixel-cell proportions**, rather than assuming a terminal row and column occupy square pixels. iTerm2 uses `preserveAspectRatio=1`, and image-mode updates avoid clearing the left-hand image cells on every frame. These reduce visual stretching and the image disappearing between frames. For smoothest animations on compatible newer iTerm2 versions, `--graphics kitty` is another option. Terminal compatibility and smoothness vary.
+
+ See the [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) and [iTerm2 image documentation](https://iterm2.com/documentation-images.html) for terminal compatibility.
 
 ## Install
 
