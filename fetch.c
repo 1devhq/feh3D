@@ -1416,7 +1416,32 @@ static void add_line(const char *line) {
 // Format a labeled info line using the configured label color.
 // If the current field already has a line index, update it in place.
 
-static int box_width = 0; // >0 once box_wrap_lines() has run
+static int box_width = 0;
+
+struct border_chars {
+  const char *tl, *tr, *bl, *br, *h, *v;
+};
+
+static struct border_chars border_chars(void) {
+  struct border_chars c = {"╭", "╮", "╰", "╯", "─", "│"};
+  if (config_box_style == 1) {
+    c = (struct border_chars){"╔", "╗", "╚", "╝", "═", "║"};
+    return c;
+  }
+  if (config_box_thickness) {
+    c = (struct border_chars){"┏", "┓", "┗", "┛", "━", "┃"};
+  } else if (config_box_edges) {
+    c = (struct border_chars){"┌", "┐", "└", "┘", "─", "│"};
+  }
+  if (config_box_style == 2) {
+    c.h = config_box_thickness ? "╍" : "╌";
+    c.v = config_box_thickness ? "╏" : "╎";
+  } else if (config_box_style == 3) {
+    c.h = config_box_thickness ? "┅" : "┄";
+    c.v = config_box_thickness ? "┇" : "┆";
+  }
+  return c;
+}
 
 static void add_info(const char *label, const char *fmt, ...) {
   char val[MAX_LINE_LEN];
@@ -1426,22 +1451,19 @@ static void add_info(const char *label, const char *fmt, ...) {
   va_end(ap);
 
   char line[MAX_LINE_LEN];
-  snprintf(line, sizeof(line), "\033[1;%sm%s\033[0m: %s", label_color, label,
-           val);
+  snprintf(line, sizeof(line), "\033[1;%sm%s\033[0m: %s", label_color, label, val);
   sanitize_text(line);
 
-  // Refresh tick: replace the field's line in place. Initial pass: always
-  // append a new line (so gathers that emit multiple rows, like multi-GPU,
-  // don't overwrite themselves).
   if (is_refresh_pass && current_field >= 0 && field_line[current_field] >= 0) {
     int idx = field_line[current_field];
     if (box_width > 0) {
       int w = visible_width(line);
       int pad = box_width - w;
-      if (pad < 0) pad = 0;
+      if (pad < 0)
+        pad = 0;
+      struct border_chars c = border_chars();
       char boxed[MAX_LINE_LEN];
-      snprintf(boxed, sizeof(boxed), "\xe2\x94\x82 %s%*s \xe2\x94\x82", line,
-               pad, "");
+      snprintf(boxed, sizeof(boxed), "%s %s%*s %s", c.v, line, pad, "", c.v);
       strncpy(fetch_lines[idx], boxed, MAX_LINE_LEN - 1);
     } else {
       strncpy(fetch_lines[idx], line, MAX_LINE_LEN - 1);
@@ -1456,10 +1478,60 @@ static void add_info(const char *label, const char *fmt, ...) {
   add_line(line);
 }
 
-// Wrap the info lines (skipping the "user@host" title + separator) in a
-// box, fastfetch Caelestia style. Must run once, after all initial
-// gather_*() calls, and shifts field_line[] so later live-refresh writes
-// (see add_info above) land on the right row.
+static void add_custom_info(const char *label, const char *value) {
+  char line[MAX_LINE_LEN];
+  snprintf(line, sizeof(line), "\033[1;%sm%s\033[0m%s%s",
+           label_color, label, config_custom_colon ? ": " : " ", value);
+  add_line(line);
+}
+
+static void apply_group_separators(void) {
+  if (!config_group_separator[0])
+    return;
+  int start = config_show_title ? 2 : 0;
+  int width = 0;
+  for (int i = start; i < fetch_line_count; i++) {
+    if (group_lines[i])
+      continue;
+    int w = visible_width(fetch_lines[i]);
+    if (w > width)
+      width = w;
+  }
+  if (width > (MAX_LINE_LEN - 16) / 3)
+    width = (MAX_LINE_LEN - 16) / 3;
+  size_t len = strlen(config_group_separator);
+  for (int i = start; i < fetch_line_count; i++) {
+    if (!group_lines[i])
+      continue;
+    char *p = fetch_lines[i];
+    for (int j = 0; j < width && p + len < fetch_lines[i] + MAX_LINE_LEN; j++) {
+      memcpy(p, config_group_separator, len);
+      p += len;
+    }
+    *p = '\0';
+  }
+}
+
+static void make_box_border(char *out, size_t size, const char *left,
+                            const char *horizontal, const char *right,
+                            int width) {
+  char *p = out;
+  size_t n = strlen(left);
+  if (n >= size)
+    return;
+  memcpy(p, left, n);
+  p += n;
+  n = strlen(horizontal);
+  for (int i = 0; i < width && p + n + strlen(right) < out + size; i++) {
+    memcpy(p, horizontal, n);
+    p += n;
+  }
+  n = strlen(right);
+  memcpy(p, right, n);
+  p += n;
+  *p = '\0';
+}
+
 static void box_wrap_lines(void) {
   int start = config_show_title ? 2 : 0;
   if (start >= fetch_line_count)
@@ -1485,31 +1557,28 @@ static void box_wrap_lines(void) {
     *p = '\0';
   }
 
+  struct border_chars c = border_chars();
   char border[MAX_LINE_LEN];
-  char *bp = border;
-  memcpy(bp, "\xe2\x95\xad", 3); bp += 3; // ╭
-  for (int i = 0; i < max_w + 2; i++) { memcpy(bp, "\xe2\x94\x80", 3); bp += 3; } // ─
-  memcpy(bp, "\xe2\x95\xae", 3); bp += 3; // ╮
-  *bp = '\0';
+  make_box_border(border, sizeof(border), c.tl, c.h, c.tr, max_w + 2);
   strncpy(fetch_lines[start], border, MAX_LINE_LEN - 1);
+  fetch_lines[start][MAX_LINE_LEN - 1] = '\0';
 
   int out = start + 1;
   for (int i = 0; i < content_count && out < MAX_FETCH_LINES; i++, out++) {
     int w = visible_width(content[i]);
     int pad = max_w - w;
-    if (pad < 0) pad = 0;
-    snprintf(fetch_lines[out], MAX_LINE_LEN, "\xe2\x94\x82 %s%*s \xe2\x94\x82",
-             content[i], pad, "");
+    if (pad < 0)
+      pad = 0;
+    snprintf(fetch_lines[out], MAX_LINE_LEN, "%s %s%*s %s",
+             c.v, content[i], pad, "", c.v);
   }
 
-  bp = border;
-  memcpy(bp, "\xe2\x95\xb0", 3); bp += 3; // ╰
-  for (int i = 0; i < max_w + 2; i++) { memcpy(bp, "\xe2\x94\x80", 3); bp += 3; } // ─
-  memcpy(bp, "\xe2\x95\xaf", 3); bp += 3; // ╯
-  *bp = '\0';
-  if (out < MAX_FETCH_LINES)
-    strncpy(fetch_lines[out++], border, MAX_LINE_LEN - 1);
-
+  make_box_border(border, sizeof(border), c.bl, c.h, c.br, max_w + 2);
+  if (out < MAX_FETCH_LINES) {
+    strncpy(fetch_lines[out], border, MAX_LINE_LEN - 1);
+    fetch_lines[out][MAX_LINE_LEN - 1] = '\0';
+    out++;
+  }
   fetch_line_count = out;
 
   for (int i = 0; i < F_COUNT; i++)
@@ -1569,20 +1638,25 @@ static void gather_title(void) {
   }
   gethostname(host, sizeof(host) - 1);
 
+  char title[MAX_LINE_LEN];
+  if (config_title[0]) {
+    snprintf(title, sizeof(title), "%s", config_title);
+  } else {
+    snprintf(title, sizeof(title), "%s@%s", user, host);
+  }
   char line[MAX_LINE_LEN];
-  snprintf(line, sizeof(line), "\033[1;%sm%s\033[0m@\033[1;%sm%s\033[0m",
-           label_color, user, label_color, host);
+  snprintf(line, sizeof(line), "\033[1;%sm%s\033[0m", label_color, title);
   add_line(line);
 
-  // separator
-  int title_len = strlen(user) + 1 + strlen(host);
+  int title_len = visible_width(title);
   char sep[MAX_LINE_LEN];
   int sep_char_len = strlen(config_separator);
   if (sep_char_len == 0)
     sep_char_len = 1;
+  const char *separator = config_separator[0] ? config_separator : "-";
   int pos = 0;
   for (int i = 0; i < title_len && pos + sep_char_len < MAX_LINE_LEN; i++) {
-    memcpy(sep + pos, config_separator, sep_char_len);
+    memcpy(sep + pos, separator, sep_char_len);
     pos += sep_char_len;
   }
   sep[pos] = '\0';
