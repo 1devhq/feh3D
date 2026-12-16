@@ -35,6 +35,19 @@ feh3d --help
 
 Override the prefix when needed, for example `make install PREFIX="$HOME/.local"` (ensure `~/.local/bin` is in your `PATH`). On **macOS**, System Integrity Protection protects `/usr/bin`, so use `sudo make install PREFIX=/usr/local` instead. Both command spellings point to the same executable.
 
+### Upgrading an older feh3D installation
+
+From an up-to-date checkout of this repository, run:
+
+```sh
+git pull --ff-only
+make
+sudo make upgrade
+feh3d --version
+```
+
+`make upgrade` installs the rebuilt version over the existing one using an atomic file replacement, preserving your configuration in `~/.config/feh3D/`. On Linux with the default `PREFIX=/usr`, it also migrates a verified older `/usr/local/bin/feh3D` installation to `/usr/bin/feh3D` and removes its old lowercase symlink if present. Unrecognized binaries are **not** deleted. It does **not** download new source code: update your checkout first. For macOS, run `sudo make upgrade PREFIX=/usr/local`; to upgrade a custom installation, use the same `PREFIX` as your initial installation. `DESTDIR` is supported for staged packaging/tests.
+
 <details>
 <summary><h2>Upstream fetch packages (not feh3D)</h2></summary>
 
@@ -279,6 +292,29 @@ depth=1.0
 v_alignment=top
 h_alignment=left
 ```
+
+### Multiple IDs on one entry
+
+A field, separator, or standalone text entry can have **multiple alias IDs** separated by commas. Every existing ID-based feature, including colors, boxes, colon overrides and named group separators, can use **any** alias:
+
+```ini
+os#system,primary
+text#heading,banner=SYSTEM OVERVIEW
+custom_Status#state,health=Running
+---#hardware,components
+cpu#processor,compute
+gpu
+
+label_color#primary=red
+text_color#banner=cyan
+custom_colon#health=0
+box#heading=1
+box_style#banner=double
+box_group#components=1
+box_style_group#hardware=dashed
+```
+
+Use an exact ID token, not part of a token. Single-ID entries still work unchanged. When multiple matching overrides for a property exist, the last applicable one in the config takes precedence.
 
 ### ID-based customization
 
