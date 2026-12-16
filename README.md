@@ -24,11 +24,16 @@ drag the logo to rotate it by hand, release to fling it spinning.
 
 ## Install
 
-```
+On Linux, `make install` installs to `/usr/bin` by default and provides **both** commands, `feh3D` and `feh3d`:
+
+```sh
+make
 sudo make install
+feh3D --version
+feh3d --help
 ```
 
-`PREFIX=~/.local make install` if you don't want it system-wide.
+Override the prefix when needed, for example `make install PREFIX="$HOME/.local"` (ensure `~/.local/bin` is in your `PATH`). On **macOS**, System Integrity Protection protects `/usr/bin`, so use `sudo make install PREFIX=/usr/local` instead. Both command spellings point to the same executable.
 
 <details>
 <summary><h2>Upstream fetch packages (not feh3D)</h2></summary>
@@ -208,23 +213,29 @@ Stats like memory, battery, and uptime update in real-time while the logo spins.
 
 ## Config
 
-feh3D uses its own configuration directory and installs as `feh3D`. Existing fetch config and logo files remain usable as a fallback. The package-manager instructions below describe the original upstream fetch, not this fork.
+feh3D uses `~/.config/feh3D/config` (falling back to existing upstream fetch settings in `~/.config/fetch/`). The configuration is a plain text file: list information fields on their own lines and use `key=value` for settings. These are **config options**, not shell commands.
 
 Full reference: [docs/configuration.md](docs/configuration.md)
 
-Create `~/.config/feh3D/config` to customize:
+### Example configuration
 
-For the new settings, use `title=siLinux`, `group_separator=─`, `custom_colon=0`, `box_thickness=thick`, `box_edges=sharp`, and `box_style=dashed`. All are optional.
+Create `~/.config/feh3D/config` with a working layout that demonstrates the newer customization options:
 
-```
-# fields – list to show, in this order
-# remove or comment out to hide
+```ini
+# Information fields, in display order
 os
 host
 kernel
 uptime
+---
+cpu
+gpu
+memory
+swap
+---
 packages
 shell
+terminal
 display
 wm
 displaymanager
@@ -232,11 +243,6 @@ theme
 icons
 font
 cursor
-terminal
-cpu
-gpu
-memory
-swap
 disk
 ip
 battery
@@ -244,39 +250,37 @@ powerprofile
 locale
 colors
 
-# separators (blank line between groups)
-# ---
+# Custom static fields
+custom_Project=feh3D
+custom_Website=github.com/1devhq/feh3D
 
-# custom static fields
-# custom_Pronouns=he/him
-# custom_Website=example.com
+# Header and separators
+title=siLinux
+show_title=1
+separator=─
+group_separator=─
+custom_colon=0
 
-# extra disks (add more mount points)
-# disk=/home
-# disk=/data
+# Border appearance
+box=1
+box_thickness=thick
+box_edges=sharp
+box_style=dashed
 
-# appearance
-# label_color=magenta   (red, green, yellow, blue, magenta, cyan, white)
-# separator=─           (character for the title separator)
-# shading_mode=ascii    (ascii, or opt into blocks / sextants)
-# shading=.,-~:;=!*#$@  (characters for 3D shading, supports UTF-8)
-# box=0                 (adds a box around the system-data, 0 = off, 1 = on)
-
-# logo colors (override distro defaults)
-# logo_outer=magenta    (extruded side color)
-# logo_inner=white      (front/back face color)
-
-# 3d
-# light=top-left        (top-left, top-right, top, left, right, front, bottom-left, bottom-right)
-# spin=xy               (x, y, z, xy, xz, yz, or xyz)
-# speed=1.0             (rotation speed)
-# size=1.0              (logo scale, e.g. 2.0 for double size)
-# depth=1.0             (3D extrusion depth, e.g. 3.0 for chunkier look)
-# solid_edges=0         (side walls on outline chars, for flat solid logos)
-# height=36             (override render height in rows)
-# v_alignment=top       (top, center, bottom)
-# h_alignment=left      (left, center, right)
+# Colors and 3D rendering
+label_color=magenta
+logo_outer=magenta
+logo_inner=white
+shading_mode=ascii
+spin=xy
+speed=1.0
+size=1.0
+depth=1.0
+v_alignment=top
+h_alignment=left
 ```
+
+Use `---` to insert a group break. With `group_separator=─`, the breaks become visible separator lines. `custom_colon=0` removes colons from custom labels, not built-in labels. The box options are independent: `box_thickness` (`thin`/`thick`), `box_edges` (`rounded`/`sharp`), and `box_style` (`solid`/`double`/`dashed`/`dotted`). Remove any field or option you do not want.
 
 ## Options
 
@@ -298,7 +302,7 @@ colors
 | `--benchmark` | Measure rendering speed without terminal output or frame delays |
 | `--shading-mode <mode>` | `ascii` (default), or opt into sub-cell blocks with `sextants` (2x3) or `blocks` (2x2) |
 | `--shading-chars <str>` | Custom shading ramp, supports UTF-8 |
-| `-h`, `--help` | Show help |
+| `-h`, `--help` | Show help (works with both `feh3D` and `feh3d`) |
 | `-V`, `--version` | Show version |
 
 CLI flags override config file settings.
