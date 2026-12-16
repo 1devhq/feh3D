@@ -95,7 +95,7 @@ Draw a Unicode box around the system info. `0` = off (default), `1` = on. Also a
 Additional settings are independent of the `box` toggle:
 
 ```ini
-title=siLinux
+title=LoremIpsum
 group_separator=─
 custom_colon=0
 box_thickness=thick
