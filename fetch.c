@@ -4677,7 +4677,10 @@ int main(int argc, char **argv) {
                (int)(slash - argv[0]), argv[0]);
     else
       snprintf(launcher, sizeof(launcher), "feh3D-shell");
-    execlp("sh", "sh", launcher, (char *)NULL);
+    if (slash || access("./feh3D-shell", R_OK) == 0)
+      execlp("sh", "sh", slash ? launcher : "./feh3D-shell", (char *)NULL);
+    else
+      execlp("feh3D-shell", "feh3D-shell", (char *)NULL);
     perror("feh3D: shell launcher");
     return 1;
   }
