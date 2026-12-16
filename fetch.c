@@ -5247,9 +5247,7 @@ int main(int argc, char **argv) {
             shading_mode);
     return 1;
   }
-  /* Image rendering uses the existing 2x3 z-buffer as genuine RGBA pixels.
-     ASCII's user-chosen shading ramp does not affect the PNG raster. */
-  /* Image modes render textured PNG geometry, not rasterized ASCII. */
+  /* The text rasterizer remains independent of the actual PNG logo modes. */
   logo_mode=parse_logo_mode(logo_mode_option?logo_mode_option:config_logo_mode);
   if(logo_mode<0)logo_mode=0;
   if(cli_logo_thickness>0)config_logo_thickness=cli_logo_thickness;
@@ -5321,6 +5319,35 @@ int main(int argc, char **argv) {
                 "feh3D: couldn't load %s logo (is fastfetch installed?). "
                 "using built-in gentoo logo.\n",
                 distro);
+    }
+  }
+
+  /* Discover a real distro icon PNG when image/extrude was requested but
+     no user-supplied image path was given. Do not mistake the ASCII logo for
+     a bitmap. System icon locations vary between distributions. */
+  if(logo_mode != 0 && graphics_mode != GRAPHICS_ASCII &&
+     !logo_image.rgba) {
+    const char *id=distro[0]?distro:"linux";
+    char candidate[640];
+    const char *patterns[]={
+      "/usr/share/pixmaps/%s-logo.png",
+      "/usr/share/pixmaps/%s.png",
+      "/usr/share/icons/hicolor/256x256/apps/%s.png",
+      "/usr/share/icons/hicolor/256x256/apps/%s-logo.png",
+      "/usr/share/icons/hicolor/128x128/apps/%s.png",
+      "/usr/share/icons/hicolor/128x128/apps/%s-logo.png",
+      "/usr/share/icons/hicolor/48x48/apps/%s.png",
+      NULL
+    };
+    for(int i=0;patterns[i] && !logo_image.rgba;i++) {
+      snprintf(candidate,sizeof(candidate),patterns[i],id);
+      if(access(candidate,R_OK)==0) image_png_file(candidate,&logo_image);
+    }
+    if(!logo_image.rgba) {
+      fprintf(stderr,
+        "feh3D: no distro PNG found; supply --logo-file /path/to/logo.png "
+        "(or graphics=ascii for old text mode)\n");
+      return 1;
     }
   }
 
