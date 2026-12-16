@@ -4839,8 +4839,23 @@ static void set_distro_colors(const char *distro) {
 static int image_render_png_frame(const struct image_logo *image,int shape,
         float thickness,float a,float b,float c,int graphics,
         int columns,int rows,int top,int left) {
-  int w=columns*4,h=rows*4;
-  if(w>1024)w=1024;if(h>1024)h=1024;
+  /* Terminal cells aren't square. Project into the same physical aspect
+     ratio as the displayed character-cell rectangle; do not squash a logo
+     into a 4x4-pixels-per-cell pseudo-square viewport. */
+  int cell_w=8,cell_h=16;
+  struct winsize pixels={0};
+  if(ioctl(STDOUT_FILENO,TIOCGWINSZ,&pixels)==0 &&
+     pixels.ws_col>0 && pixels.ws_row>0 &&
+     pixels.ws_xpixel>0 && pixels.ws_ypixel>0) {
+    int cw=pixels.ws_xpixel/pixels.ws_col;
+    int ch=pixels.ws_ypixel/pixels.ws_row;
+    if(cw>0 && cw<=64 && ch>0 && ch<=128) {
+      cell_w=cw;cell_h=ch;
+    }
+  }
+  int w=columns*cell_w,h=rows*cell_h;
+  if(w>1024)w=1024;
+  if(h>1024)h=1024;
   unsigned char *rgba=image_logo_frame(image,shape,thickness,a,b,c,w,h);
   if(!rgba)return 0;
   size_t len=0;
@@ -5732,7 +5747,8 @@ int main(int argc, char **argv) {
     int inner_len = strlen(color_inner);
     int outer_len = strlen(color_outer);
 
-    if (top_padding > 0) {
+    if (top_padding > 0 &&
+        !(logo_mode!=0 && graphics_mode!=GRAPHICS_ASCII)) {
       memset(p, '\n', top_padding);
       p += top_padding;
     }
@@ -5744,10 +5760,23 @@ int main(int argc, char **argv) {
       }
 
       if (logo_mode!=0 && graphics_mode!=GRAPHICS_ASCII) {
-        if (p + aw < end) {
-          memset(p, ' ', (size_t)aw);
-          p += aw;
+        /* Do not repaint/clear the image's character cells every frame.
+           iTerm2/Kitty images are anchored to these cells; writing spaces
+           or CSI K across them can erase the previous image before the
+           replacement is available, creating severe flicker. Update only
+           the system-info text to the right of the image region. */
+        int fi=i-fetch_start;
+        if (show_info && !layout_stacked &&
+            fi>=0 && fi<fetch_line_count && p+32<end) {
+          int term_y=top_padding+i+1;
+          int term_x=left_padding+aw+GAP+1;
+          int n=snprintf(p,(size_t)(end-p),
+                         "\033[%d;%dH",term_y,term_x);
+          if(n>0 && p+n<end)p+=n;
+          p=emit_clipped(p,end,fetch_lines[fi],info_clip_cols);
+          if(p+3<end) {memcpy(p,"\033[K",3);p+=3;}
         }
+        continue;
       } else if (!use_color) {
         for (int j = 0; j < aw && p + 8 < end; j++) {
           int c = 0;
