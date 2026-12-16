@@ -39,29 +39,38 @@ For upgrades, update your source checkout (`git pull --ff-only`) and run `make &
 
 To run it after installing, use either `feh3D` or `feh3d`. The install prefix defaults to `/usr` on Linux (`/usr/bin`); macOS users should choose `PREFIX=/usr/local` because `/usr/bin` is system-protected.
 
-## Terminal image rendering
+## Logo modes and actual image rendering
 
-feh3D supports CPU-rendered image frames of the rotating 3D logo. Frames are encoded as RGBA PNG images and displayed in terminals with the Kitty graphics protocol or iTerm2 inline-image support:
+`logo_mode=ascii` (default) keeps the existing **ASCII / blocks / sextants** terminal character renderer. This is separate from the image transport selected with `graphics=`.
+
+`logo_mode=image` loads a **real PNG logo or picture** and renders it as a rotating, textured **rectangular slab with uniform thickness**. `logo_mode=extrude` instead extrudes the **visible alpha silhouette** into a solid with side walls at its edges. Neither mode creates a PNG from the ASCII logo.
 
 ```ini
+# Choose precisely one
+logo_mode=image
+# logo_mode=extrude
+# logo_mode=ascii
+
+logo_file=~/Pictures/custom-logo.png
+logo_thickness=0.6
 graphics=auto
 ```
 
-The settings are `auto` (default), `ascii` (original text renderer), `kitty` (Kitty-compatible graphics), and `iterm2` (OSC 1337 inline PNG). On recognized interactive iTerm2, Kitty, Ghostty, and WezTerm sessions, `auto` selects the corresponding graphics protocol. Unknown or noninteractive terminals fall back to ASCII; terminal image support cannot be universally detected from the terminal name alone.
-
-Command-line overrides:
+`logo_thickness` accepts `0.01` through `3.0` in **both** image and extrude modes. `image_thickness` is a compatibility alias for the same setting. Image mode applies this thickness to the whole rectangular slab; extrude uses the picture's transparency to determine its shaped outer walls.
 
 ```sh
-feh3d --graphics auto
-feh3d --graphics kitty --frames 120
-feh3d --graphics iterm2
-feh3d --graphics ascii
-feh3d --renderer cpu
+feh3d --logo-mode ascii --shading-mode sextants
+feh3d --logo-mode image --logo-file ~/Pictures/logo.png --logo-thickness 0.5
+feh3d --logo-mode extrude --logo-file ~/Pictures/logo.png --logo-thickness 1.0
+feh3d --logo-mode image --logo-file ~/Pictures/logo.png --graphics iterm2
 ```
 
-The CPU backend runs the program's existing 3D projection, depth and lighting calculations; the terminal compositing PNGs may be GPU-accelerated independently. **Native GPU and CPU+GPU hybrid rendering are not implemented yet**; `--renderer gpu` and `--renderer hybrid` fail with a clear message. feh3D does not convert an image file into 3D geometry in this mode. Its source logo is still the configured ASCII/Unicode logo.
+The CPU software renderer projects and lights the textured slab or cut-out solid, encodes the rendered pixels as PNG, and sends each frame to the terminal. `graphics=auto` (default) uses Kitty graphics for recognized Kitty/Ghostty/WezTerm sessions, iTerm2 inline PNG for iTerm2, and ASCII on unknown/noninteractive terminals. You can force `graphics=kitty`, `graphics=iterm2`, or `graphics=ascii`; forcing an unsupported protocol may display escape sequences instead of the image.
 
-Forced graphics modes can send image escape codes into captures or terminals that do not support them, so prefer `auto` unless you know your terminal. If the image flickers or fails to display, use `graphics=ascii`. The PNG backend depends on system zlib (`-lz`), available via Linux and macOS development toolchains.
+**Supported input:** 8-bit, non-interlaced PNG with transparency, RGB, grayscale or palette images. Maximum image size is 1024 × 1024 pixels; the source file is capped at 16 MiB. JPEG/WebP/HEIC inputs need conversion to PNG. If no image path is set, Linux tries several common distro-logo PNG paths; success depends on installed icon packages. On macOS, specify `logo_file`.
+
+`--renderer cpu` is the implemented backend. **GPU and hybrid rendering are not implemented**; both flags fail explicitly. Rendering an actual image does not mean GPU-accelerated rendering. The image path does not invoke shell commands, and the older text renderer remains available for terminals lacking inline image support.
+
 ## Fields
 
 List field names one per line to show them, in the order you want. Comment out or remove fields to hide them. If a config file exists, only the fields listed in it are shown.
