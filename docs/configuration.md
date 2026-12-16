@@ -132,6 +132,66 @@ In this syntax, `os#primary-os` assigns the ID `primary-os` to the built-in OS f
 
 All examples in this section work in the normal `main` build. ID settings control presentation only and do not invoke a shell.
 
+## Label colors per field or ID
+
+The global `label_color` is the fallback. Override an individual built-in or custom label using the visible name (`label_color_CPU`) or the field identifier (`label_color#processor`). The ID selector wins when both match.
+
+```ini
+cpu#processor
+os#system
+custom_Status#status=Running
+
+label_color=magenta
+label_color_CPU=green
+label_color#processor=cyan
+label_color_OS=yellow
+label_color#system=red
+label_color_Status=white
+label_color#status=blue
+```
+
+Supported color names: `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `white`. Numeric ANSI SGR color sequences such as `38;5;123` are allowed after validation; invalid values are ignored. This changes label colors only, not values or the 3D logo.
+
+## Scoped boxes and blank-line spacing
+
+Besides the original `box=1` that wraps the entire information area, individual fields and named groups can have independent boxes. Use `field#id` to name a field, `---#id` to start a named group, and the following selectors:
+
+| Selector | Purpose |
+|---|---|
+| `box_Label=1` | Box a field by its visible label (for example `CPU`, `Status`) |
+| `box#id=1` | Box a built-in or custom field by its explicit ID |
+| `box_group#id=1` | Box everything after the named `---#id` until the next separator |
+| `box_style_Label=double` / `box_style#id=double` | Per-field line style |
+| `box_style_group#id=double` | Per-group line style |
+| `box_thickness_Label=thick` / `box_thickness#id=thick` | Per-field border thickness |
+| `box_thickness_group#id=thick` | Per-group border thickness |
+| `box_edges_Label=sharp` / `box_edges#id=sharp` | Per-field corner shape |
+| `box_edges_group#id=sharp` | Per-group corner shape |
+| `box_spacing=2` | Add 0–4 blank lines between adjacent boxes (default 0) |
+
+```ini
+show_title=0
+os#main-os
+custom_Status#status=Ready
+custom_Next#next=Fine
+---#hardware
+cpu
+gpu
+
+box#main-os=1
+box_style#main-os=double
+box_Status=1
+box_style#status=dotted
+box#next=1
+box_style#next=dashed
+box_group#hardware=1
+box_style_group#hardware=double
+box_thickness_group#hardware=thick
+box_spacing=2
+```
+
+Box styles support `solid` (default), `double`, `dashed`, and `dotted`; thickness is `thin` or `thick` and edges are `rounded` or `sharp`. A selected box is disabled by `box#id=0`, `box_Label=0`, or `box_group#id=0`. Field ID settings take precedence over label settings; changing the style alone does not enable a box. If a named group is boxed, its group box takes precedence over boxes for individual fields inside it. The old `box=1` works alongside these settings as an outer wrapper. When rendering is close to the internal line limit, selective box decorations may be omitted to retain the content.
+
 ## Appearance
 
 ```
